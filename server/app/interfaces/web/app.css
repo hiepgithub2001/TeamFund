@@ -104,6 +104,9 @@ footer a { color: var(--brand); }
        overflow-wrap: anywhere; text-align: center; min-height: 44px; }
 .tab[aria-selected="true"] { background: var(--brand); border-color: var(--brand); color: var(--brand-fg); }
 .summary.three .stat b { font-size: 16px; }
+table.duties td, table.duties th { text-align: left; padding-right: 8px; vertical-align: top; }
+table.duties td:last-child, table.duties th:last-child { padding-right: 0; }
+ol.order { margin: 6px 0 0; padding-left: 22px; line-height: 1.7; }
 .rules { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; }
 .sec { font-size: 15px; margin-bottom: 8px; }
 ul.list { list-style: none; margin: 0; padding: 0; }

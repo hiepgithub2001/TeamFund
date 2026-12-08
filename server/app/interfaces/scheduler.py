@@ -22,6 +22,7 @@ def start(jobs, timezone: str, daily_check=None) -> AsyncIOScheduler:
     sched.add_job(threaded(jobs.clean_up), "cron", minute=30, id="clean_up")
     sched.add_job(threaded(jobs.late_fees), "cron", hour=0, minute=5, id="late_fees")  # once a day
     sched.add_job(threaded(jobs.matches), "cron", minute=10, id="matches")
+    sched.add_job(threaded(jobs.duties), "cron", minute=12, id="duties")
     if daily_check:
         sched.add_job(daily_check, "cron", hour=8, minute=0, id="ops_check")
     sched.add_job(threaded(jobs.open_month), id="open_month_at_start")  # once, right away

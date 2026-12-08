@@ -89,6 +89,12 @@ async def deliver(ev: dict) -> bool:
         for admin_id in to:
             L = await lang_for(admin_id, G)
             await _send(bot, admin_id, t(L, "mt.ev_open", matches="\n".join("• " + match_line(L, x) for x in ev["matches"])))
+    elif kind in ("duty_week", "duty_tomorrow"):
+        from datetime import date
+        from .matches import day_label
+        lines = [f"• {day_label(G, date.fromisoformat(x['day']))} · {esc(x['duty'])}: <b>{esc(x['name'])}</b>"
+                 for x in ev["turns"]]
+        await _tell(entry, to, t(G, "du.ev_week" if kind == "duty_week" else "du.ev_tomorrow") + "\n" + "\n".join(lines))
     elif kind not in ("bills_created", "reminder"):
         log.warning("unknown event %s", kind)
     return True

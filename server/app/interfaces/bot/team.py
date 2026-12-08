@@ -107,8 +107,11 @@ async def broadcast(entry, text: str, photo: str | None = None, reply_markup=Non
 
 def picker_keyboard(lang, st):
     per_row = 1 if st["kind"] in ("pay", "markpaid", "assign", "plan", "window") else 2
-    buttons = [(f"{'✅' if o['id'] in st['selected'] else '☐'} {o['label']}", f"k:t:{i}")
-               for i, o in enumerate(st["options"])]
+    def mark(o):  # a duty's people are numbered in the order tapped: that's their turn order
+        if o["id"] not in st["selected"]:
+            return "☐"
+        return f"{st['selected'].index(o['id']) + 1}." if st["kind"] == "duty" else "✅"
+    buttons = [(f"{mark(o)} {o['label']}", f"k:t:{i}") for i, o in enumerate(st["options"])]
     rows = [buttons[i:i + per_row] for i in range(0, len(buttons), per_row)]
     n = len(st["selected"])
     if st["kind"] == "pay":
@@ -128,7 +131,7 @@ def picker_keyboard(lang, st):
             rows += [[(t(lang, "btn.none") if everyone else t(lang, "btn.everyone", n=len(st["options"])), "k:a")],
                      [(each, "k:ok:1")], [(split, "k:ok:2")], [(t(lang, "btn.cancel"), "k:x")]]
             return kb(*rows)
-        confirm = t(lang, "btn.confirm", n=n)
+        confirm = t(lang, "du.btn_save", n=n) if st["kind"] == "duty" else t(lang, "btn.confirm", n=n)
         amount = (st.get("data") or {}).get("amount")
         if st["kind"] == "match_fee" and n and amount:
             confirm += " · " + t(lang, "pick.total", amount=money(amount * n, lang))
@@ -186,6 +189,12 @@ async def on_picker_confirm(cq: CallbackQuery, entry, lang, st, key) -> None:
         return
 
     if not await allow(cq, entry, lang, "manager"):
+        return
+    if st["kind"] == "duty":
+        from .duties import duty_picked
+        await duty_picked(cq, entry, lang, st)
+        del_state(key)
+        await cq.answer()
         return
     if st["kind"] in ("charge", "split"):
         r = await call(S.money.charges, tid(entry), cq.from_user.id, st["data"]["title"], st["data"]["amount"],

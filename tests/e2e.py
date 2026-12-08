@@ -518,6 +518,48 @@ async def main():
         async with http.get(base + "api/state") as r:
             assert (await r.json())["rules"] is None
 
+        # duties: the owner adds "Find opponent" every Monday, people tapped in turn order (3rd name first);
+        # a member and the page see the order and the dates; a date is swapped to someone else
+        await T(text_update(OWNER, "/duties"))
+        du = await wait_sent(to(OWNER, "No duties yet"), "no duties")
+        assert buttons(du) == ["du:n"], buttons(du)
+        await T(cb_update(OWNER, "du:n", du["message_id"]))
+        await wait_sent(to(OWNER, "Name of the duty"), "duty name asked")
+        await T(text_update(OWNER, "Find opponent"))
+        ev = await wait_sent(to(OWNER, "How often does it repeat"), "duty schedule asked")
+        await T(cb_update(OWNER, "du:e:weekly", ev["message_id"]))
+        wd = await wait_sent(lambda c: to(OWNER, "")(c) and "du:wd:weekly:0" in buttons(c), "weekday asked")
+        await T(cb_update(OWNER, "du:wd:weekly:0", wd["message_id"]))
+        pk = await wait_sent(to(OWNER, "Who does <b>Find opponent</b>"), "duty people picker")
+        names = [b["text"] for row in pk["params"]["reply_markup"]["inline_keyboard"] for b in row]
+        await T(cb_update(OWNER, "k:t:2", pk["message_id"]))
+        await T(cb_update(OWNER, "k:t:0", pk["message_id"]))
+        tapped = await wait_sent(lambda c: c["method"] == "editMessageText" and "Who does" in c["params"]["text"]
+                                 and any(b["text"].startswith("2. ") for row in c["params"]["reply_markup"]["inline_keyboard"]
+                                         for b in row), "numbered in tap order")
+        labels = [b["text"] for row in tapped["params"]["reply_markup"]["inline_keyboard"] for b in row]
+        first, second = names[2].split(" ", 1)[1], names[0].split(" ", 1)[1]
+        assert f"1. {first}" in labels and f"2. {second}" in labels, labels
+        await T(cb_update(OWNER, "k:ok", pk["message_id"]))
+        card = await wait_sent(to(OWNER, "Saved"), "duty saved")
+        assert f"Order: 1. {first} → 2. {second}" in card["params"]["text"], card["params"]["text"]
+        swaps = [b for b in buttons(card) if b.startswith("du:t:")]
+        assert len(swaps) == 4, buttons(card)
+        await T(text_update(READER, "/duties"))
+        md = await wait_sent(to(READER, "Find opponent"), "member sees duties")
+        assert not buttons(md) and f"<b>{first}</b>" in md["params"]["text"], md
+        async with http.get(base + "api/state") as r:
+            ds = (await r.json())["duties"]
+        assert [m["name"] for m in ds[0]["members"]] == [first, second] and len(ds[0]["next"]) == 4, ds
+        assert [n["name"] for n in ds[0]["next"]] == [first, second, first, second], ds
+        await T(cb_update(OWNER, swaps[0], card["message_id"]))
+        sw = await wait_sent(to(OWNER, "instead of"), "swap asked")
+        await T(cb_update(OWNER, f"du:w:{swaps[0].split(':')[3]}:{[b for b in buttons(sw) if b.startswith('du:w:')][0].split(':')[3]}", sw["message_id"]))
+        done = await wait_sent(to(OWNER, "does it instead of"), "swapped")
+        assert f"{first} takes {second}" in done["params"]["text"], done["params"]["text"]
+        async with http.get(base + "api/state") as r:
+            assert [n["name"] for n in (await r.json())["duties"][0]["next"]] == [second, first, first, second]
+
         # a new link: the old one stops working
         await T(cb_update(OWNER, "w:reset", 90))
         await T(cb_update(OWNER, "w:reset!", 91))

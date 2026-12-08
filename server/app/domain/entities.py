@@ -296,6 +296,36 @@ class MatchSchedule:
 
 
 @dataclass(eq=False)
+class Duty:
+    """A team job that goes round a fixed list of members on a repeating schedule (seeking an opponent every
+    Monday, bringing water every match day…). `members` is the rotation order: the first one does the first turn."""
+    team_id: int
+    name: str
+    every: str                   # weekly|biweekly|monthly, like a match calendar
+    weekday: int | None = None
+    nth: int | None = None
+    mday: int | None = None
+    anchor: date | None = None
+    members: list | None = None  # member ids, in turn order
+    active: bool = True
+    created_at: datetime | None = None
+    id: int | None = None
+
+
+@dataclass(eq=False)
+class DutyTurn:
+    """One date of a duty and who does it. `rot_member_id` is whose turn the rotation said it was; `member_id`
+    who actually does it (different after a swap). The next turn goes to the member after `rot_member_id`."""
+    team_id: int
+    duty_id: int
+    day: date
+    member_id: int
+    rot_member_id: int
+    created_at: datetime | None = None
+    id: int | None = None
+
+
+@dataclass(eq=False)
 class Contact:
     """An opposing team's contact: name, phone (10 digits) and a free note. Managers only."""
     team_id: int

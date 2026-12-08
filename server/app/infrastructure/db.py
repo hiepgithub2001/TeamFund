@@ -61,7 +61,7 @@ def _add_missing_columns(engine) -> None:
 
 # what /undo can put back; the log, job marks, users and followers are never undone
 _TRACKED = {c.__name__: c for c in (e.Team, e.TeamAdmin, e.Member, e.FeePlan, e.PlanMember, e.Bill, e.Payment, e.PaymentIntent,
-                                    e.Expense, e.Match, e.MatchSchedule, e.Contact)}
+                                    e.Expense, e.Match, e.MatchSchedule, e.Contact, e.Duty, e.DutyTurn)}
 
 
 def _plain(v):
@@ -98,6 +98,7 @@ class SqlUnitOfWork:
         self.plans, self.followers, self.memberships = r.SqlFeePlans(s), r.SqlFollowers(s), r.SqlPlanMembers(s)
         self.expenses, self.audit, self.job_runs = r.SqlExpenses(s), r.SqlAudit(s), r.SqlJobRuns(s)
         self.matches, self.schedules, self.contacts = r.SqlMatches(s), r.SqlMatchSchedules(s), r.SqlContacts(s)
+        self.duties, self.turns = r.SqlDuties(s), r.SqlDutyTurns(s)
         self._changes: list = []
         event.listen(s, "after_flush", self._record)
         return self

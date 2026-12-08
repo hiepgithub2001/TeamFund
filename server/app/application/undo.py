@@ -9,7 +9,7 @@ from datetime import timedelta
 
 from ..domain.entities import AuditEntry
 from ..domain.errors import DomainError
-from . import billing
+from . import billing, duties
 from .access import manager_team, role_of
 from .people import UNDOABLE, audit, display_name
 from .ports import Conflict, Deps, UnitOfWork
@@ -78,4 +78,6 @@ class UndoUseCases:
             uow.commit()
             billing.ensure_bills(uow, self.d, team)
             billing.update_late_fees(uow, self.d, team)  # fines follow the deadlines and charges put back
+            if e.action.startswith("duty."):
+                duties.tidy(uow, self.d, team)
             return {**v, "announce": e.action in ANNOUNCED, "by": display_name(uow, actor)}

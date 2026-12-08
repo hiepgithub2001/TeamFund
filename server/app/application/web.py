@@ -63,8 +63,15 @@ class WebUseCases:
                     "members": self._members(uow, team, {u["member_id"]: u["total"] for u in unpaid}),
                     "matches": self._matches(uow, team),
                     "contacts": self._contacts(uow, team),
+                    "duties": self._duties(uow, team),
                     "rules": team.rules,
                     "rules_updated_at": self.d.clock.fmt(team.rules_updated_at) if team.rules and team.rules_updated_at else None}
+
+    def _duties(self, uow: UnitOfWork, team: Team) -> list[dict]:
+        """Each duty: its schedule, its people in turn order and its next dates, for the Duties tab."""
+        from .duties import DutyUseCases
+        du = DutyUseCases(self.d)
+        return [{k: v for k, v in du._view(uow, team, x).items() if k != "id"} for x in du._fill_all(uow, team)]
 
     def _contacts(self, uow: UnitOfWork, team: Team) -> list[dict]:
         """Opposing teams A–Z with phone, note and their match history (the team chose to show phones here)."""

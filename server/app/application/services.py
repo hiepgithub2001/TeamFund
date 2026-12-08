@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 
 from .contacts import ContactUseCases
+from .duties import DutyUseCases
 from .jobs import JobUseCases
 from .matches import MatchUseCases
 from .members import MemberUseCases
@@ -30,10 +31,12 @@ class Services:
     matches: MatchUseCases
     contacts: ContactUseCases
     ops: OpsUseCases
+    duties: DutyUseCases
 
 
 def build_services(d: Deps) -> Services:
     return Services(users=UserUseCases(d), registration=RegistrationUseCases(d), teams=TeamUseCases(d),
                     members=MemberUseCases(d), money=MoneyUseCases(d), plans=PlanUseCases(d), jobs=JobUseCases(d),
                     web=WebUseCases(d), undo=UndoUseCases(d),
-                    matches=MatchUseCases(d), contacts=ContactUseCases(d), ops=OpsUseCases(d))
+                    matches=MatchUseCases(d), contacts=ContactUseCases(d), ops=OpsUseCases(d),
+                    duties=DutyUseCases(d))

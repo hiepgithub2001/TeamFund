@@ -43,6 +43,11 @@ const T = {
     history: "Đã đá {p} · huỷ {c}", lastMatch: "gần nhất {d}", nextMatch: "sắp tới {d}", call: "Gọi",
     lateCharge: "Phạt trễ {n} ngày ({x})",
     tabRules: "Nội quy", rules: "Nội quy của đội", rulesUpdated: "Cập nhật {d}",
+    tabDuties: "Phân công", dutyTable: "Lịch phân công", dDay: "Ngày", dJob: "Việc", dWho: "Người làm",
+    dOrder: "Thứ tự", dSwapped: "đổi lượt", noDuties: "Chưa có phân công.",
+    wdl: ["Thứ 2", "Thứ 3", "Thứ 4", "Thứ 5", "Thứ 6", "Thứ 7", "Chủ nhật"],
+    eWeekly: "{wd} hằng tuần", eBiweekly: "{wd}, 2 tuần một lần", eMonth: "{wd} {nth} hằng tháng", eMday: "Ngày {d} hằng tháng",
+    nth: "tuần {n}", nthLast: "tuần cuối",
   },
   en: {
     title: "Team fund", month: "Month {p}", owing: "Still to pay", people: "{n} people", total: "Total owed",
@@ -84,6 +89,11 @@ const T = {
     history: "Played {p} · cancelled {c}", lastMatch: "last {d}", nextMatch: "next {d}", call: "Call",
     lateCharge: "Late fee, {n} days ({x})",
     tabRules: "Rules", rules: "Team rules", rulesUpdated: "Updated {d}",
+    tabDuties: "Duties", dutyTable: "Duty roster", dDay: "Date", dJob: "Duty", dWho: "Who",
+    dOrder: "Order", dSwapped: "swapped", noDuties: "No duties yet.",
+    wdl: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
+    eWeekly: "Every {wd}", eBiweekly: "{wd}, every 2 weeks", eMonth: "{wd} of {nth}, every month", eMday: "Day {d} of every month",
+    nth: "week {n}", nthLast: "the last week",
   },
 };
 
@@ -92,7 +102,7 @@ const store = {  // per-device conveniences only; the page works without them
   get(k) { try { return JSON.parse(localStorage.getItem("tf." + k)); } catch { return null; } },
   set(k, v) { try { v == null ? localStorage.removeItem("tf." + k) : localStorage.setItem("tf." + k, JSON.stringify(v)); } catch { /* private mode */ } },
 };
-const S = { donating: false, donateAmount: null, data: null, lang: store.get("lang"), tab: ["pay", "fund", "members", "matches", "contacts", "rules"].includes(store.get("tab")) ? store.get("tab") : "pay", open: null, months: {}, selected: new Set(), query: "", intent: null, timer: null, install: null };
+const S = { donating: false, donateAmount: null, data: null, lang: store.get("lang"), tab: ["pay", "fund", "members", "matches", "contacts", "rules", "duties"].includes(store.get("tab")) ? store.get("tab") : "pay", open: null, months: {}, selected: new Set(), query: "", intent: null, timer: null, install: null };
 
 const t = (k, p = {}) => (T[S.lang] || T.vi)[k].replace(/\{(\w+)\}/g, (_, x) => p[x] ?? "");
 const money = (n) => Number(n).toLocaleString(S.lang === "en" ? "en-US" : "vi-VN") + "đ";
@@ -193,14 +203,15 @@ function teamFees(d) {  // "200.000đ/tháng · hạn 20/11", or each package wi
 }
 
 const TABS = [["pay", "tabPay"], ["fund", "tabFund"], ["members", "tabMembers"], ["matches", "tabMatches"],
-  ["contacts", "tabContacts"], ["rules", "tabRules"]];
-// the Rules tab shows only once the managers have written rules
-const shownTabs = () => TABS.filter(([id]) => id !== "rules" || (S.data && S.data.rules));
+  ["duties", "tabDuties"], ["contacts", "tabContacts"], ["rules", "tabRules"]];
+// the Rules and Duties tabs show only once the managers have written rules / set duties
+const shownTabs = () => TABS.filter(([id]) => (id !== "rules" || (S.data && S.data.rules)) &&
+  (id !== "duties" || (S.data && (S.data.duties || []).length)));
 // a link can open one tab on its own: …/#contacts, …/#matches
 if (TABS.some(([id]) => id === location.hash.slice(1))) S.tab = location.hash.slice(1);
 function tabs() {
   const list = shownTabs();
-  return h("nav", { class: "tabs", role: "tablist", style: `grid-template-columns: repeat(${list.length}, 1fr)` }, list.map(([id, key]) =>
+  return h("nav", { class: "tabs", role: "tablist", style: `grid-template-columns: repeat(${list.length > 5 ? Math.ceil(list.length / 2) : list.length}, 1fr)` }, list.map(([id, key]) =>
     h("button", { role: "tab", "aria-selected": S.tab === id ? "true" : "false", class: "tab", onclick: () => {
       S.tab = id; store.set("tab", id); try { history.replaceState(null, "", "#" + id); } catch { /* old browsers */ }
       render(); toTop();
@@ -315,6 +326,30 @@ function contactsView() {
         c.next ? t("nextMatch", { d: dm(c.next) }) : null].filter(Boolean).join(" · ")].filter(Boolean).join("\n"),
       c.phone ? h("a", { class: "tel", href: "tel:" + c.phone, "aria-label": `${t("call")} ${c.name}` }, phone(c.phone)) : null))) :
       h("p", { class: "muted" }, t("noContacts"))),
+    footer());
+}
+
+function everyText(x) {
+  const L = T[S.lang] || T.vi, wd = x.weekday != null ? L.wdl[x.weekday] : "";
+  if (x.every === "monthly" && x.mday) return t("eMday", { d: x.mday });
+  if (x.every === "monthly") return t("eMonth", { wd, nth: x.nth === -1 ? t("nthLast") : t("nth", { n: x.nth }) });
+  return t(x.every === "biweekly" ? "eBiweekly" : "eWeekly", { wd });
+}
+
+function dutiesView() {
+  // one table of the coming dates of every duty (date, duty, who), then each duty's schedule and turn order
+  const ds = S.data.duties || [];
+  const L = T[S.lang] || T.vi;
+  const day = (iso) => { const d = new Date(iso + "T00:00:00"); return `${L.wd[(d.getDay() + 6) % 7]} ${iso.slice(8, 10)}/${iso.slice(5, 7)}`; };
+  const rows = ds.flatMap((x) => x.next.map((n) => ({ ...n, job: x.name }))).sort((a, b) => a.day.localeCompare(b.day));
+  show(header(), tabs(),
+    section(t("dutyTable"), rows.length ? h("table", { class: "months duties" },
+      h("thead", {}, h("tr", {}, h("th", {}, t("dDay")), h("th", {}, t("dJob")), h("th", {}, t("dWho")))),
+      h("tbody", {}, rows.map((r) => h("tr", {}, h("td", {}, day(r.day)), h("td", {}, r.job),
+        h("td", {}, h("b", {}, r.name), r.swapped ? h("span", { class: "muted small" }, ` (${t("dSwapped")})`) : null))))) :
+      h("p", { class: "muted" }, t("noDuties"))),
+    ...ds.map((x) => section(x.name, h("p", { class: "muted small" }, "🔁 " + everyText(x)),
+      h("ol", { class: "order" }, x.members.map((m) => h("li", {}, m.name))))),
     footer());
 }
 
@@ -457,7 +492,8 @@ function render() {
   if (S.intent) return qrView();
   if (!S.data) return;
   if (S.tab === "rules" && !S.data.rules) S.tab = "pay";  // a saved tab whose rules were cleared
-  ({ fund: fundView, members: membersView, matches: matchesView, contacts: contactsView, rules: rulesView }[S.tab] || listView)();
+  if (S.tab === "duties" && !(S.data.duties || []).length) S.tab = "pay";
+  ({ fund: fundView, members: membersView, matches: matchesView, contacts: contactsView, rules: rulesView, duties: dutiesView }[S.tab] || listView)();
 }
 async function load() {
   stop();

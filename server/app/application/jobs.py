@@ -165,6 +165,36 @@ class JobUseCases:
                     uow.rollback()
                     log.exception("matches failed for team %s", team.id)
 
+    def duties(self) -> None:
+        """Every hour: keep each duty's next dates written; on Monday from 09:00 post the week's duties, and
+        from 18:00 remind of tomorrow's. Once a day each, to the followers."""
+        from .duties import DutyUseCases
+        du, now = DutyUseCases(self.d), self.d.clock.local_now()
+        today = now.date()
+        with self.d.uow() as uow:
+            for team in uow.teams.active():
+                try:
+                    du._fill_all(uow, team)
+                    to = uow.followers.active_ids(team.id)
+                    if not to:
+                        continue
+                    key = f"duty_week:{team.id}:{today:%Y-%m-%d}"
+                    if today.weekday() == 0 and now.hour >= 9 and not self._ran(uow, key):
+                        turns = du.turns_between(uow, team, today, today + timedelta(days=6))
+                        if turns and self.d.notifier.deliver({"type": "duty_week", "team_id": team.id,
+                                                              "turns": turns, "to": to}):
+                            self._mark(uow, key)
+                    key = f"duty_eve:{team.id}:{today:%Y-%m-%d}"
+                    if now.hour >= 18 and not self._ran(uow, key):
+                        day = today + timedelta(days=1)
+                        turns = du.turns_between(uow, team, day, day)
+                        if turns and self.d.notifier.deliver({"type": "duty_tomorrow", "team_id": team.id,
+                                                              "turns": turns, "to": to}):
+                            self._mark(uow, key)
+                except Exception:
+                    uow.rollback()
+                    log.exception("duties failed for team %s", team.id)
+
     def clean_up(self) -> None:
         """Expire payment intents after 24 hours and manager requests after 7 days."""
         now = self.d.clock.now()

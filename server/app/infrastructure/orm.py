@@ -173,11 +173,28 @@ contacts = Table(
     Column("phone", String(32)), Column("note", String(500)), Column("created_at", DateTime, nullable=False),
 )
 
+duties = Table(
+    "duties", metadata, _id(),
+    Column("team_id", ForeignKey("teams.id"), index=True, nullable=False), Column("name", String(60), nullable=False),
+    Column("every", String(16), nullable=False), Column("weekday", Integer), Column("nth", Integer),
+    Column("mday", Integer), Column("anchor", Date), Column("members", JSON), Column("active", Boolean, nullable=False),
+    Column("created_at", DateTime, nullable=False),
+)
+
+duty_turns = Table(
+    "duty_turns", metadata, _id(),
+    Column("team_id", ForeignKey("teams.id"), index=True, nullable=False),
+    Column("duty_id", Integer, index=True, nullable=False), Column("day", Date, nullable=False),
+    Column("member_id", Integer, nullable=False), Column("rot_member_id", Integer, nullable=False),
+    Column("created_at", DateTime, nullable=False),
+)
+
 _MAPPINGS = [
     (e.User, users), (e.TeamRequest, team_requests), (e.Team, teams), (e.TeamAdmin, team_admins),
     (e.ManagerRequest, manager_requests), (e.Member, members), (e.FeePlan, fee_plans), (e.PlanMember, plan_members), (e.Follower, followers), (e.Payment, payments), (e.Bill, bills),
     (e.PaymentIntent, payment_intents), (e.Expense, expenses), (e.AuditEntry, audit_log), (e.JobRun, job_runs),
     (e.Match, matches), (e.MatchSchedule, match_schedules), (e.Contact, contacts),
+    (e.Duty, duties), (e.DutyTurn, duty_turns),
 ]
 _started = False
 

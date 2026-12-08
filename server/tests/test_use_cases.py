@@ -1437,3 +1437,65 @@ def test_sepay_plan_usage(world):
         assert svc.ops.sepay_usage(None)[0]["quota"] is None
     finally:
         FakeSepay.transactions = []
+
+
+def test_duties_rotation_swap_and_reminders():
+    """A duty goes round its list in the order given, on its schedule; a swap keeps everyone's number of turns;
+    a new order carries on after the last turn kept; someone leaving drops out; the week and the eve are posted."""
+    from datetime import date
+    svc, clock, notifier = make_services(datetime(2026, 11, 30, 10, 0))  # a Monday
+    tid = setup_team(svc)
+    an, bi, cu, du = [m["id"] for m in svc.members.add_members(tid, OWNER, [{"name": n} for n in ("An", "Bình", "Cường", "Dũng")])]
+    D = svc.duties
+    assert code(D.add, tid, MEMBER, "Tìm đối", [an], "weekly", weekday=0) == "not_manager"
+    assert code(D.add, tid, OWNER, "Tìm đối", [], "weekly", weekday=0) == "duty_people"
+    assert code(D.add, tid, OWNER, "Tìm đối", [an], "weekly", weekday=9) == "invalid"
+    # Cường first, then An, then Bình: the order they were picked in
+    x = D.add(tid, OWNER, "Tìm đối", [cu, an, bi], "weekly", weekday=0)
+    who = lambda v: [(t["day"][5:], t["name"]) for t in v["next"]]  # noqa: E731
+    assert who(x) == [("11-30", "Cường"), ("12-07", "An"), ("12-14", "Bình"), ("12-21", "Cường")], who(x)
+    assert [m["name"] for m in x["members"]] == ["Cường", "An", "Bình"]
+    # Bình does 07/12 instead of An; An takes Bình's 14/12: both still have one turn
+    t07 = x["next"][1]["id"]
+    r = D.swap(tid, OWNER, t07, bi)
+    assert (r["from"], r["to"], r["other_day"]) == ("An", "Bình", "2026-12-14")
+    assert who(r["duty"])[1:3] == [("12-07", "Bình"), ("12-14", "An")]
+    assert code(D.swap, tid, OWNER, t07, bi) == "duty_same_person"
+    # Dũng (not in the list, no turn ahead) stands in for 21/12
+    r = D.swap(tid, OWNER, r["duty"]["next"][3]["id"], du)
+    assert r["other_day"] is None and who(r["duty"])[3] == ("12-21", "Dũng")
+    # a week later the rotation keeps going: 28/12 is An's (after Cường, whose turn 21/12 was)
+    clock.advance(days=7)
+    v = D.get(tid, OWNER, x["id"])
+    assert who(v) == [("12-07", "Bình"), ("12-14", "An"), ("12-21", "Dũng"), ("12-28", "An")], who(v)
+    # a new order: today's turn stays, the rest carry on after the last kept one (Bình, 07/12) in the new list
+    v = D.update(tid, OWNER, x["id"], member_ids=[du, bi, cu])
+    assert who(v) == [("12-07", "Bình"), ("12-14", "Cường"), ("12-21", "Dũng"), ("12-28", "Bình")], who(v)
+    # Cường leaves: his turn and the ones after are redone without him
+    svc.members.remove_member(tid, OWNER, cu)
+    v = D.get(tid, OWNER, x["id"])
+    assert who(v) == [("12-07", "Bình"), ("12-14", "Dũng"), ("12-21", "Bình"), ("12-28", "Dũng")], who(v)
+    # monthly on the 1st, and a new schedule for the first duty
+    w = D.add(tid, OWNER, "Đặt sân", [an], "monthly", mday=1)
+    assert [t["day"] for t in w["next"]][:2] == ["2027-01-01", "2027-02-01"]
+    v = D.update(tid, OWNER, x["id"], schedule={"every": "weekly", "weekday": 3}, name="Tìm đối thủ")
+    assert v["name"] == "Tìm đối thủ" and v["next"][0]["day"] == "2026-12-07" and v["next"][1]["day"] == "2026-12-10"
+    # reminders: Monday 09:00 the week, 18:00 tomorrow's, once each
+    svc.teams.follow(tid, MEMBER)
+    clock.advance(days=7)  # Monday 14/12, 10:00
+    svc.jobs.duties(); svc.jobs.duties()
+    week = [e for e in notifier.events if e["type"] == "duty_week"]
+    assert len(week) == 1 and [(t["duty"], t["day"]) for t in week[0]["turns"]] == [("Tìm đối thủ", "2026-12-17")]
+    clock.advance(days=2, hours=9)  # Wednesday 16/12, 19:00
+    svc.jobs.duties(); svc.jobs.duties()
+    eve = [e for e in notifier.events if e["type"] == "duty_tomorrow"]
+    assert len(eve) == 1 and eve[0]["turns"][0]["day"] == "2026-12-17"
+    # everyone sees them; deleting, then undo brings it back with its dates
+    assert len(D.show(tid, None)["duties"]) == 2
+    D.delete(tid, OWNER, w["id"])
+    assert len(D.show(tid, None)["duties"]) == 1
+    e = next(e for e in svc.undo.recent(tid, OWNER) if e["action"] == "duty.delete")
+    svc.undo.undo(tid, OWNER, e["id"])
+    back = D.get(tid, OWNER, w["id"])
+    assert back["next"][0]["day"] == "2027-01-01" and len(back["next"]) == 4
+    assert date(2026, 12, 17)

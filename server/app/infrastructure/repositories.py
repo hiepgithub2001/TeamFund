@@ -4,7 +4,7 @@ from datetime import datetime
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
-from ..domain.entities import (AuditEntry, Bill, Contact, Expense, FeePlan, Follower, JobRun, ManagerRequest, Match,
+from ..domain.entities import (AuditEntry, Bill, Contact, Duty, DutyTurn, Expense, FeePlan, Follower, JobRun, ManagerRequest, Match,
                                MatchSchedule, Member, Payment, PaymentIntent, PlanMember,
                                Team, TeamAdmin, TeamRequest, User)
 
@@ -404,3 +404,34 @@ class SqlContacts(_Repo):
 
     def remove(self, c: Contact) -> None:
         self.s.delete(c)
+
+
+class SqlDuties(_Repo):
+    def get(self, duty_id: int) -> Duty | None:
+        return self.s.get(Duty, duty_id)
+
+    def of_team(self, team_id: int) -> list[Duty]:
+        q = select(Duty).where(Duty.team_id == team_id, Duty.active.is_(True))
+        return list(self.s.scalars(q.order_by(Duty.id)))
+
+
+class SqlDutyTurns(_Repo):
+    def get(self, turn_id: int) -> DutyTurn | None:
+        return self.s.get(DutyTurn, turn_id)
+
+    def of_duty(self, duty_id: int, start=None) -> list[DutyTurn]:
+        q = select(DutyTurn).where(DutyTurn.duty_id == duty_id)
+        if start is not None:
+            q = q.where(DutyTurn.day >= start)
+        return list(self.s.scalars(q.order_by(DutyTurn.day, DutyTurn.id)))
+
+    def last(self, duty_id: int) -> DutyTurn | None:
+        q = select(DutyTurn).where(DutyTurn.duty_id == duty_id).order_by(DutyTurn.day.desc(), DutyTurn.id.desc())
+        return self.s.scalars(q.limit(1)).first()
+
+    def between(self, team_id: int, start, end) -> list[DutyTurn]:
+        q = select(DutyTurn).where(DutyTurn.team_id == team_id, DutyTurn.day >= start, DutyTurn.day <= end)
+        return list(self.s.scalars(q.order_by(DutyTurn.day, DutyTurn.duty_id)))
+
+    def remove(self, t: DutyTurn) -> None:
+        self.s.delete(t)
