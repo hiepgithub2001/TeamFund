@@ -196,3 +196,4 @@ def parse_contact(text: str) -> dict | None:
     note = " ".join(rest.strip(" :-–,").split()) or None
     name = " ".join(name.strip(" :-–,").split())
     return {"name": name, "phone": phone, "note": note} if name else None
+

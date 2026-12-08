@@ -790,5 +790,17 @@
  "act.duty.add": "Add duty",
  "act.duty.update": "Edit duty",
  "act.duty.delete": "Delete duty",
- "act.duty.swap": "Swap a duty date"
+ "act.duty.swap": "Swap a duty date",
+ "du.btn_ongoing": "📌 Long-term (no dates, one holder)",
+ "du.ask_every_new": "How often does it repeat? Or 📌 long-term: one person holds it until it's handed on (e.g. keeping the balls).",
+ "du.ongoing": "📌 Long-term",
+ "du.holder": "Held by <b>{name}</b> (since {since})",
+ "du.no_holder": "Nobody holds it.",
+ "du.up_next": "Next: {name}",
+ "du.btn_hand_next": "➡️ {name} stops: hand to {to}",
+ "du.btn_hand_pick": "👤 Hand to someone else",
+ "du.ask_hand": "Who holds <b>{name}</b> from today?",
+ "du.handed": "📌 <b>{name}</b>: <b>{to}</b> holds it from today (instead of {frm}).",
+ "err.duty_not_ongoing": "Only for long-term duties.",
+ "act.duty.handover": "Hand on a duty"
 }

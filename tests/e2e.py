@@ -527,6 +527,7 @@ async def main():
         await wait_sent(to(OWNER, "Name of the duty"), "duty name asked")
         await T(text_update(OWNER, "Find opponent"))
         ev = await wait_sent(to(OWNER, "How often does it repeat"), "duty schedule asked")
+        assert "du:e:ongoing" in buttons(ev), buttons(ev)
         await T(cb_update(OWNER, "du:e:weekly", ev["message_id"]))
         wd = await wait_sent(lambda c: to(OWNER, "")(c) and "du:wd:weekly:0" in buttons(c), "weekday asked")
         await T(cb_update(OWNER, "du:wd:weekly:0", wd["message_id"]))
@@ -559,6 +560,35 @@ async def main():
         assert f"{first} takes {second}" in done["params"]["text"], done["params"]["text"]
         async with http.get(base + "api/state") as r:
             assert [n["name"] for n in (await r.json())["duties"][0]["next"]] == [second, first, first, second]
+
+        # a long-term duty: no dates, one holder, handed on by a manager; pinned above the repeating one
+        await T(text_update(OWNER, "/duties"))
+        du = await wait_sent(lambda c: to(OWNER, "Duties")(c) and "du:n" in buttons(c), "duties list")
+        await T(cb_update(OWNER, "du:n", du["message_id"]))
+        await wait_sent(to(OWNER, "Name of the duty"), "duty name asked again")
+        await T(text_update(OWNER, "Keep the balls"))
+        ev = await wait_sent(to(OWNER, "long-term: one person holds it"), "long-term offered")
+        await T(cb_update(OWNER, "du:e:ongoing", ev["message_id"]))
+        pk = await wait_sent(to(OWNER, "Who does <b>Keep the balls</b>"), "long-term people")
+        await T(cb_update(OWNER, "k:t:1", pk["message_id"]))
+        await T(cb_update(OWNER, "k:t:3", pk["message_id"]))
+        await until(lambda: any(c["method"] == "editMessageText" and "Keep the balls" in c["params"]["text"]
+                                and any(b["text"].startswith("2. ") for row in (c["params"].get("reply_markup") or {}).get("inline_keyboard", [])
+                                        for b in row) for c in calls), "two picked")
+        await T(cb_update(OWNER, "k:ok", pk["message_id"]))
+        lt = await wait_sent(to(OWNER, "Held by"), "long-term saved")
+        holder, nxt = names[1].split(" ", 1)[1], names[3].split(" ", 1)[1]
+        assert f"Held by <b>{holder}</b>" in lt["params"]["text"] and f"Next: {nxt}" in lt["params"]["text"], lt["params"]["text"]
+        hb = [b for b in buttons(lt) if b.startswith("du:h:")]
+        assert hb and not any(b.startswith("du:s:") for b in buttons(lt)), buttons(lt)
+        followers_before = len(sent(lambda c: "holds it from today" in (c["params"].get("text") or "")))
+        await T(cb_update(OWNER, hb[0], lt["message_id"]))
+        await wait_sent(to(OWNER, f"<b>{nxt}</b> holds it from today"), "handed on")
+        await until(lambda: len(sent(lambda c: "holds it from today" in (c["params"].get("text") or ""))) > followers_before + 1,
+                    "followers told")
+        async with http.get(base + "api/state") as r:
+            ds = (await r.json())["duties"]
+        assert ds[0]["name"] == "Keep the balls" and ds[0]["holder"]["name"] == nxt and ds[1]["name"] == "Find opponent", ds
 
         # a new link: the old one stops working
         await T(cb_update(OWNER, "w:reset", 90))

@@ -1499,3 +1499,52 @@ def test_duties_rotation_swap_and_reminders():
     back = D.get(tid, OWNER, w["id"])
     assert back["next"][0]["day"] == "2027-01-01" and len(back["next"]) == 4
     assert date(2026, 12, 17)
+
+
+def test_long_term_duty():
+    """A long-term duty has no dates: the first on the list holds it until a manager hands it on (to the next
+    on the list, or to anyone); someone leaving hands it on by itself. Listed above the repeating ones."""
+    svc, clock, notifier = make_services(datetime(2026, 12, 8, 10, 0))
+    tid = setup_team(svc)
+    an, bi, cu = [m["id"] for m in svc.members.add_members(tid, OWNER, [{"name": n} for n in ("An", "Bình", "Cường")])]
+    D = svc.duties
+    rep = D.add(tid, OWNER, "Tìm đối", [an, bi], "weekly", weekday=0)
+    x = D.add(tid, OWNER, "Cầm bóng", [bi, cu, an], "ongoing")
+    assert x["next"] == [] and x["holder"]["name"] == "Bình" and x["holder"]["since"] == "2026-12-08"
+    assert x["up_next"]["name"] == "Cường"
+    assert [d["name"] for d in D.show(tid, None)["duties"]] == ["Cầm bóng", "Tìm đối"], "pinned first"
+    assert code(D.handover, tid, OWNER, rep["id"]) == "duty_not_ongoing"
+    assert code(D.handover, tid, MEMBER, x["id"]) == "not_manager"
+    clock.advance(days=5)
+    r = D.handover(tid, OWNER, x["id"])
+    assert (r["from"], r["to"]) == ("Bình", "Cường") and r["duty"]["holder"]["since"] == "2026-12-13"
+    assert r["duty"]["up_next"]["name"] == "An"
+    r = D.handover(tid, OWNER, x["id"], bi)  # picked by hand; the same day: replaces today's change
+    assert r["duty"]["holder"]["name"] == "Bình" and r["duty"]["up_next"]["name"] == "Cường"
+    assert code(D.handover, tid, OWNER, x["id"], bi) == "duty_same_person"
+    # Bình leaves the team: Cường holds it
+    clock.advance(days=1)
+    svc.members.remove_member(tid, OWNER, bi)
+    v = D.get(tid, None, x["id"])
+    assert v["holder"]["name"] == "Cường" and v["holder"]["since"] == "2026-12-14"
+    # a new list without the holder: the first of the new list takes it; with the holder: they keep it
+    v = D.update(tid, OWNER, x["id"], member_ids=[an])
+    assert v["holder"]["name"] == "An" and v["up_next"] is None
+    v = D.update(tid, OWNER, x["id"], member_ids=[cu, an])
+    assert v["holder"]["name"] == "An" and v["up_next"]["name"] == "Cường"
+    # never in the date reminders; undo of a handover gives it back
+    clock.advance(days=1)
+    r = D.handover(tid, OWNER, x["id"])
+    assert r["to"] == "Cường"
+    e = next(e for e in svc.undo.recent(tid, OWNER) if e["action"] == "duty.handover")
+    svc.undo.undo(tid, OWNER, e["id"])
+    assert D.get(tid, None, x["id"])["holder"]["name"] == "An"
+    svc.teams.follow(tid, MEMBER)
+    clock.advance(days=6, hours=8)  # Monday 21/12 18:00
+    svc.jobs.duties()
+    for ev in notifier.events:
+        if ev["type"] in ("duty_week", "duty_tomorrow"):
+            assert all(t["duty"] == "Tìm đối" for t in ev["turns"])
+    token = svc.teams.web_link(tid, OWNER)["url"].rstrip("/").rsplit("/", 1)[1]
+    ds = svc.web.page(token)["duties"]
+    assert [d["name"] for d in ds] == ["Cầm bóng", "Tìm đối"] and ds[0]["holder"]["name"] == "An" and ds[0]["next"] == []
