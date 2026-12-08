@@ -1502,49 +1502,36 @@ def test_duties_rotation_swap_and_reminders():
 
 
 def test_long_term_duty():
-    """A long-term duty has no dates: the first on the list holds it until a manager hands it on (to the next
-    on the list, or to anyone); someone leaving hands it on by itself. Listed above the repeating ones."""
+    """A long-term duty has no dates and no turns: everyone on it holds it at once, until a manager takes them off
+    or they leave the team. Listed above the repeating ones, never in the reminders."""
     svc, clock, notifier = make_services(datetime(2026, 12, 8, 10, 0))
     tid = setup_team(svc)
     an, bi, cu = [m["id"] for m in svc.members.add_members(tid, OWNER, [{"name": n} for n in ("An", "Bình", "Cường")])]
     D = svc.duties
     rep = D.add(tid, OWNER, "Tìm đối", [an, bi], "weekly", weekday=0)
-    x = D.add(tid, OWNER, "Cầm bóng", [bi, cu, an], "ongoing")
-    assert x["next"] == [] and x["holder"]["name"] == "Bình" and x["holder"]["since"] == "2026-12-08"
-    assert x["up_next"]["name"] == "Cường"
+    x = D.add(tid, OWNER, "Cầm bóng", [bi, cu], "ongoing")
+    hold = lambda v: [(h["name"], h["since"]) for h in v["holders"]]
+    assert x["next"] == [] and hold(x) == [("Bình", "2026-12-08"), ("Cường", "2026-12-08")]
     assert [d["name"] for d in D.show(tid, None)["duties"]] == ["Cầm bóng", "Tìm đối"], "pinned first"
-    assert code(D.handover, tid, OWNER, rep["id"]) == "duty_not_ongoing"
-    assert code(D.handover, tid, MEMBER, x["id"]) == "not_manager"
+    assert code(D.release, tid, OWNER, rep["id"], an) == "duty_not_ongoing"
+    assert code(D.release, tid, MEMBER, x["id"], bi) == "not_manager"
+    assert code(D.release, tid, OWNER, x["id"], an) == "not_found"
     clock.advance(days=5)
-    r = D.handover(tid, OWNER, x["id"])
-    assert (r["from"], r["to"]) == ("Bình", "Cường") and r["duty"]["holder"]["since"] == "2026-12-13"
-    assert r["duty"]["up_next"]["name"] == "An"
-    r = D.handover(tid, OWNER, x["id"], bi)  # picked by hand; the same day: replaces today's change
-    assert r["duty"]["holder"]["name"] == "Bình" and r["duty"]["up_next"]["name"] == "Cường"
-    assert code(D.handover, tid, OWNER, x["id"], bi) == "duty_same_person"
-    # Bình leaves the team: Cường holds it
-    clock.advance(days=1)
-    svc.members.remove_member(tid, OWNER, bi)
-    v = D.get(tid, None, x["id"])
-    assert v["holder"]["name"] == "Cường" and v["holder"]["since"] == "2026-12-14"
-    # a new list without the holder: the first of the new list takes it; with the holder: they keep it
-    v = D.update(tid, OWNER, x["id"], member_ids=[an])
-    assert v["holder"]["name"] == "An" and v["up_next"] is None
-    v = D.update(tid, OWNER, x["id"], member_ids=[cu, an])
-    assert v["holder"]["name"] == "An" and v["up_next"]["name"] == "Cường"
-    # never in the date reminders; undo of a handover gives it back
-    clock.advance(days=1)
-    r = D.handover(tid, OWNER, x["id"])
-    assert r["to"] == "Cường"
-    e = next(e for e in svc.undo.recent(tid, OWNER) if e["action"] == "duty.handover")
+    v = D.update(tid, OWNER, x["id"], member_ids=[bi, cu, an])  # An joins; the others keep their dates
+    assert hold(v) == [("Bình", "2026-12-08"), ("Cường", "2026-12-08"), ("An", "2026-12-13")] and v["added"] == ["An"]
+    r = D.release(tid, OWNER, x["id"], bi)
+    assert r["who"] == "Bình" and hold(r["duty"]) == [("Cường", "2026-12-08"), ("An", "2026-12-13")]
+    e = next(e for e in svc.undo.recent(tid, OWNER) if e["action"] == "duty.release")
     svc.undo.undo(tid, OWNER, e["id"])
-    assert D.get(tid, None, x["id"])["holder"]["name"] == "An"
+    assert [h["name"] for h in D.get(tid, None, x["id"])["holders"]] == ["Bình", "Cường", "An"]
+    svc.members.remove_member(tid, OWNER, cu)  # leaving the team: no longer holds it
+    assert [h["name"] for h in D.get(tid, None, x["id"])["holders"]] == ["Bình", "An"]
     svc.teams.follow(tid, MEMBER)
-    clock.advance(days=6, hours=8)  # Monday 21/12 18:00
+    clock.advance(days=7, hours=8)  # Monday 21/12 18:00
     svc.jobs.duties()
     for ev in notifier.events:
         if ev["type"] in ("duty_week", "duty_tomorrow"):
             assert all(t["duty"] == "Tìm đối" for t in ev["turns"])
     token = svc.teams.web_link(tid, OWNER)["url"].rstrip("/").rsplit("/", 1)[1]
     ds = svc.web.page(token)["duties"]
-    assert [d["name"] for d in ds] == ["Cầm bóng", "Tìm đối"] and ds[0]["holder"]["name"] == "An" and ds[0]["next"] == []
+    assert [d["name"] for d in ds] == ["Cầm bóng", "Tìm đối"] and len(ds[0]["holders"]) == 2 and ds[0]["next"] == []

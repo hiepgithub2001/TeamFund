@@ -47,7 +47,7 @@ const T = {
     dOrder: "Thứ tự", dSwapped: "đổi lượt", noDuties: "Chưa có phân công.",
     wdl: ["Thứ 2", "Thứ 3", "Thứ 4", "Thứ 5", "Thứ 6", "Thứ 7", "Chủ nhật"],
     eWeekly: "{wd} hằng tuần", eBiweekly: "{wd}, 2 tuần một lần", eMonth: "{wd} {nth} hằng tháng", eMday: "Ngày {d} hằng tháng",
-    nth: "tuần {n}", nthLast: "tuần cuối", eOngoing: "Lâu dài", dHolder: "Đang giữ", dSince: "từ {d}", dNext: "Tiếp theo: {n}",
+    nth: "tuần {n}", nthLast: "tuần cuối", eOngoing: "Lâu dài", dSince: "từ {d}", dNobody: "Chưa ai giữ",
   },
   en: {
     title: "Team fund", month: "Month {p}", owing: "Still to pay", people: "{n} people", total: "Total owed",
@@ -93,7 +93,7 @@ const T = {
     dOrder: "Order", dSwapped: "swapped", noDuties: "No duties yet.",
     wdl: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
     eWeekly: "Every {wd}", eBiweekly: "{wd}, every 2 weeks", eMonth: "{wd} of {nth}, every month", eMday: "Day {d} of every month",
-    nth: "week {n}", nthLast: "the last week", eOngoing: "Long-term", dHolder: "Held by", dSince: "since {d}", dNext: "Next: {n}",
+    nth: "week {n}", nthLast: "the last week", eOngoing: "Long-term", dSince: "since {d}", dNobody: "Nobody holds it",
   },
 };
 
@@ -342,15 +342,15 @@ function dutiesView() {
   const ds = S.data.duties || [];
   const L = T[S.lang] || T.vi;
   const day = (iso) => { const d = new Date(iso + "T00:00:00"); return `${L.wd[(d.getDay() + 6) % 7]} ${iso.slice(8, 10)}/${iso.slice(5, 7)}`; };
-  // long-term duties (one holder, no dates) are pinned on top; then the table of dates; then the repeating ones
+  // long-term duties (no dates, everyone on it holds it at once) are pinned on top; then the dates; then the repeating ones
   const long = ds.filter((x) => x.every === "ongoing"), rep = ds.filter((x) => x.every !== "ongoing");
   const dm = (iso) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
   const order = (x) => h("ol", { class: "order" }, x.members.map((m) => h("li", {}, m.name)));
   const rows = rep.flatMap((x) => x.next.map((n) => ({ ...n, job: x.name }))).sort((a, b) => a.day.localeCompare(b.day));
   show(header(), tabs(),
-    ...long.map((x) => section("📌 " + x.name, h("ul", { class: "list" },
-      item(x.holder ? x.holder.name : "—", [t("dHolder"), x.holder ? t("dSince", { d: dm(x.holder.since) }) : null,
-        x.up_next ? t("dNext", { n: x.up_next.name }) : null].filter(Boolean).join(" · "))), order(x))),
+    ...long.map((x) => section("📌 " + x.name, (x.holders || []).length
+      ? h("ul", { class: "list" }, x.holders.map((p) => item(p.name, t("dSince", { d: dm(p.since) }))))
+      : h("p", { class: "muted" }, t("dNobody")))),
     rows.length || !long.length ? section(t("dutyTable"), rows.length ? h("table", { class: "months duties" },
       h("thead", {}, h("tr", {}, h("th", {}, t("dDay")), h("th", {}, t("dJob")), h("th", {}, t("dWho")))),
       h("tbody", {}, rows.map((r) => h("tr", {}, h("td", {}, day(r.day)), h("td", {}, r.job),

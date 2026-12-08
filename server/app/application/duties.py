@@ -6,9 +6,9 @@ Turns are written ahead (the next few dates), so a manager can swap one: the per
 back, so nobody does more turns than the rotation says. Changing the list or the schedule redoes the turns after
 today, carrying on from whoever did the last one.
 
-A long-term duty (`every="ongoing"`, e.g. keeping the team's balls) has no dates: one person holds it until a
-manager hands it on, to the next person on the list or to anyone. Each holder is a turn whose day is the day they
-took it over; the last one is the current holder. These are listed first, above the repeating ones."""
+A long-term duty (`every="ongoing"`, e.g. keeping the team's balls) has no dates and no turns: everyone on its
+list holds it at the same time, until a manager takes them off (or they leave the team). Each holder has one turn
+whose day is the day they started. These are listed first, above the repeating ones."""
 from datetime import date, timedelta
 
 from ..domain.entities import Duty, DutyTurn, Team
@@ -97,29 +97,25 @@ def reassign(uow: UnitOfWork, duty: Duty, turns: list, prev: DutyTurn | None) ->
         after = who
 
 
-def hand_to(uow: UnitOfWork, duty: Duty, who: int, today: date, now) -> DutyTurn:
-    """A long-term duty's new holder from today (a second change the same day replaces the first)."""
-    last = uow.turns.last(duty.id)
-    if last and last.day >= today:
-        last.member_id = last.rot_member_id = who
-        return last
-    t = DutyTurn(team_id=duty.team_id, duty_id=duty.id, day=today, member_id=who, rot_member_id=who, created_at=now)
-    uow.turns.add(t)
-    return t
-
-
 def fill_ongoing(uow: UnitOfWork, duty: Duty, today: date, now) -> int:
-    """A long-term duty always has a holder still on the team: the first on the list at the start, and the next
-    one on the list if the holder leaves the team."""
-    order, active = list(duty.members or []), _active(uow, duty)
-    last = uow.turns.last(duty.id)
-    if last and last.member_id in active:
-        return 0
-    who = next_member(order, active, _after(order, last))
-    if who is None:
-        return 0
-    hand_to(uow, duty, who, today, now)
-    return 1
+    """A long-term duty's holders are its list, less anyone who left the team; each has a turn dated from when
+    they started holding it."""
+    active = _active(uow, duty)
+    want = [m for m in (duty.members or []) if m in active]
+    have = {t.member_id: t for t in uow.turns.of_duty(duty.id)}
+    changed = 0
+    for m, t in have.items():
+        if m not in want:
+            uow.turns.remove(t)
+            changed += 1
+    for m in want:
+        if m not in have:
+            uow.turns.add(DutyTurn(team_id=duty.team_id, duty_id=duty.id, day=today, member_id=m, rot_member_id=m,
+                                   created_at=now))
+            changed += 1
+    if changed:
+        uow.flush()
+    return changed
 
 
 def fill(uow: UnitOfWork, duty: Duty, today: date, now) -> int:
@@ -166,9 +162,11 @@ def tidy(uow: UnitOfWork, d: Deps, team: Team) -> None:
     live = {x.id: x for x in uow.duties.of_team(team.id)}
     seen = set()
     for t in uow.turns.between(team.id, today, today + timedelta(days=LOOK_DAYS * 3)):
-        if t.duty_id not in live or (t.duty_id, t.day) in seen:
+        # a repeating duty has one person per date; a long-term one one turn per holder
+        k = (t.duty_id, t.member_id if t.duty_id in live and live[t.duty_id].every == "ongoing" else t.day)
+        if t.duty_id not in live or k in seen:
             uow.turns.remove(t)
-        seen.add((t.duty_id, t.day))
+        seen.add(k)
     uow.flush()
     for x in live.values():
         fill(uow, x, today, d.clock.now())
@@ -214,14 +212,10 @@ class DutyUseCases:
         names = self._names(uow, team)
         if x.every != "ongoing":
             return duty_dict(x, names, uow.turns.of_duty(x.id, self._today())[:AHEAD_TURNS])
-        last = uow.turns.last(x.id)
-        holder = last if last and last.member_id in names else None
-        order = list(x.members or [])
-        up = next_member(order, set(names), _after(order, holder)) if holder else None
+        since = {t.member_id: t.day for t in uow.turns.of_duty(x.id)}
         return {**duty_dict(x, names, []),
-                "holder": {"member_id": holder.member_id, "name": names[holder.member_id],
-                           "since": holder.day.isoformat()} if holder else None,
-                "up_next": {"member_id": up, "name": names[up]} if up and up != holder.member_id else None}
+                "holders": [{"member_id": m, "name": names[m], "since": since[m].isoformat()}
+                            for m in (x.members or []) if m in names and m in since]}
 
     def _fill_all(self, uow, team: Team) -> list[Duty]:
         """The team's duties, long-term ones first (pinned above the repeating ones), each with its dates written."""
@@ -260,7 +254,7 @@ class DutyUseCases:
     def add(self, team_id: int, actor: int, name: str, member_ids: list, every: str, weekday: int | None = None,
             nth: int | None = None, mday: int | None = None, anchor: date | None = None) -> dict:
         """A new duty; its first dates go to the list in order, starting today. A long-term one
-        (`every="ongoing"`) goes to the first on the list from today."""
+        (`every="ongoing"`) is held by everyone on the list from today."""
         name, ids, sched = clean_name(name), _ids(member_ids), check_schedule(every, weekday, nth, mday, anchor)
         with self.d.uow() as uow:
             team = manager_team(uow, team_id, actor)
@@ -285,7 +279,7 @@ class DutyUseCases:
             team = manager_team(uow, team_id, actor)
             x = self._duty(uow, team, duty_id)
             before = {"name": x.name, "people": len(x.members or [])}
-            was_ongoing = x.every == "ongoing"
+            before_ids = list(x.members or [])
             if name is not None:
                 x.name = clean_name(name)
             if member_ids is not None or schedule is not None:
@@ -297,46 +291,36 @@ class DutyUseCases:
                     for k, v in check_schedule(**schedule).items():
                         setattr(x, k, v)
                 today = self._today()
-                if was_ongoing and x.every == "ongoing":  # the holder keeps it if still on the list
-                    last = uow.turns.last(x.id)
-                    if last and last.member_id not in x.members:
-                        who = next_member(list(x.members), _active(uow, x), None)
-                        if who is not None:
-                            hand_to(uow, x, who, today, self.d.clock.now())
-                else:
-                    for t in uow.turns.of_duty(x.id, today + timedelta(days=0 if x.every == "ongoing" or was_ongoing else 1)):
+                if x.every != "ongoing":
+                    for t in uow.turns.of_duty(x.id, today + timedelta(days=1)):
                         uow.turns.remove(t)
                     uow.flush()
-                    fill(uow, x, today, self.d.clock.now())
+                fill(uow, x, today, self.d.clock.now())
             audit(uow, self.d.clock, team.id, actor, "duty.update", target=x.name, before=before,
                   after={"name": x.name, "people": len(x.members or []),
                          "what": [k for k, v in (("name", name), ("members", member_ids), ("schedule", schedule))
                                   if v is not None]})
             uow.commit()
-            return self._view(uow, team, x)
+            names = self._names(uow, team)
+            old, new = set(before_ids), set(x.members or [])
+            return {**self._view(uow, team, x), "added": [names[m] for m in x.members or [] if m not in old and m in names],
+                    "removed": [names[m] for m in before_ids if m not in new and m in names]}
 
-    def handover(self, team_id: int, actor: int, duty_id: int, member_id: int | None = None) -> dict:
-        """A long-term duty's holder can't keep it: from today it's `member_id`'s, or the next one on the list's.
-        The next handover carries on after the new holder."""
+    def release(self, team_id: int, actor: int, duty_id: int, member_id: int) -> dict:
+        """Someone no longer holds a long-term duty: they come off its list; the others keep holding it."""
         with self.d.uow() as uow:
             team = manager_team(uow, team_id, actor)
             x = self._duty(uow, team, duty_id)
             if x.every != "ongoing":
                 raise DomainError(400, "duty_not_ongoing")
-            names, order = self._names(uow, team), list(x.members or [])
-            last = uow.turns.last(x.id)
-            was = last.member_id if last and last.member_id in names else None
-            if member_id is None:
-                member_id = next_member(order, set(names), _after(order, last))
-            if not isinstance(member_id, int) or member_id not in names:
+            if member_id not in (x.members or []):
                 raise DomainError(404, "not_found")
-            if member_id == was:
-                raise DomainError(409, "duty_same_person")
-            hand_to(uow, x, member_id, self._today(), self.d.clock.now())
-            audit(uow, self.d.clock, team.id, actor, "duty.handover", target=x.name,
-                  after={"from": names.get(was), "to": names[member_id]})
+            name = self._names(uow, team).get(member_id, "?")
+            x.members = [m for m in x.members if m != member_id]
+            fill(uow, x, self._today(), self.d.clock.now())
+            audit(uow, self.d.clock, team.id, actor, "duty.release", target=x.name, after={"who": name})
             uow.commit()
-            return {"duty": self._view(uow, team, x), "name": x.name, "from": names.get(was), "to": names[member_id]}
+            return {"duty": self._view(uow, team, x), "name": x.name, "who": name}
 
     def delete(self, team_id: int, actor: int, duty_id: int) -> dict:
         with self.d.uow() as uow:

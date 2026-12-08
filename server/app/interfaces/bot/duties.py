@@ -40,11 +40,10 @@ def duty_block(lang: str, x: dict) -> str:
              t(lang, "du.order") + " → ".join(f"{i}. {esc(m['name'])}" for i, m in enumerate(x["members"], 1))]
     lines += [f"• {day_label(lang, date.fromisoformat(n['day']))}: <b>{esc(n['name'])}</b>"
               + (" 🔁" if n["swapped"] else "") for n in x["next"]]
-    if x["every"] == "ongoing":
-        h = x.get("holder")
-        lines.insert(1, t(lang, "du.holder", name=esc(h["name"]), since=_dm(h["since"])) if h else t(lang, "du.no_holder"))
-        if x.get("up_next"):
-            lines.insert(2, t(lang, "du.up_next", name=esc(x["up_next"]["name"])))
+    if x["every"] == "ongoing":  # no turns: everyone on it holds it at once
+        hs = x.get("holders") or []
+        lines[1:] = [t(lang, "du.holders")] + [f"• <b>{esc(h['name'])}</b> ({t(lang, 'du.since', d=_dm(h['since']))})" for h in hs] \
+            if hs else [t(lang, "du.no_holder")]
     return "\n".join(lines)
 
 
@@ -66,9 +65,7 @@ def card(lang: str, x: dict):
     swaps = [[(f"🔁 {day_label(lang, date.fromisoformat(n['day']))} · {n['name']}"[:60], f"du:t:{i}:{n['id']}")]
              for n in x["next"]]
     if x["every"] == "ongoing":
-        h, up = x.get("holder"), x.get("up_next")
-        swaps = ([[(t(lang, "du.btn_hand_next", name=h["name"] if h else "?", to=up["name"])[:60], f"du:h:{i}")]] if up else []) \
-            + [[(t(lang, "du.btn_hand_pick"), f"du:hp:{i}")]]
+        swaps = [[(t(lang, "du.btn_release", name=h["name"])[:60], f"du:rl:{i}:{h['member_id']}")] for h in x.get("holders") or []]
         sched = []
     else:
         sched = [(t(lang, "du.btn_sched"), f"du:s:{i}")]
@@ -124,7 +121,7 @@ async def schedule_done(ev, entry, lang, sched: dict) -> None:
 
 
 async def ask_every(ev, lang, ongoing: bool = True) -> None:
-    """How it repeats; a new duty may also be long-term (no dates, one holder until handed on)."""
+    """How it repeats; a new duty may also be long-term (no dates: everyone on it holds it until taken off)."""
     rows = [[(t(lang, "mt.btn_weekly"), "du:e:weekly"), (t(lang, "mt.btn_biweekly"), "du:e:biweekly")],
             [(t(lang, "mt.btn_monthly"), "du:e:monthly")]]
     if ongoing:
@@ -175,20 +172,14 @@ async def on_duties(cq: CallbackQuery, m: re.Match, entry, lang):
                              day=day_label(lang, date.fromisoformat(r["other_day"])))
         text, markup = card(lang, r["duty"])
         await edit(cq, said + "\n\n" + text, markup)
-    # a long-term duty changes hands: to the next on the list, or to someone picked
-    elif action == "h" and a:
-        await handed(cq, entry, lang, await call(S.duties.handover, team, user, int(a)))
-    elif action == "hp" and a:
-        x = await call(S.duties.get, team, user, int(a))
-        held = (x.get("holder") or {}).get("member_id")
-        members = [p for p in await call(S.members.list_members, team, user) if p["status"] == "active" and p["id"] != held]
-        order = {p["id"]: i for i, p in enumerate(x["members"])}
-        members.sort(key=lambda p: (order.get(p["id"], 999), p["name"].casefold()))
-        btn = [(p["name"][:30], f"du:hw:{a}:{p['id']}") for p in members]
-        await edit(cq, t(lang, "du.ask_hand", name=esc(x["name"])),
-                   kb(*[btn[i:i + 2] for i in range(0, len(btn), 2)], [(t(lang, "btn.back"), f"du:v:{a}")]))
-    elif action == "hw" and a and b:
-        await handed(cq, entry, lang, await call(S.duties.handover, team, user, int(a), int(b)))
+    # someone no longer holds a long-term duty
+    elif action == "rl" and a and b:
+        r = await call(S.duties.release, team, user, int(a), int(b))
+        text, markup = card(lang, r["duty"])
+        await edit(cq, t(lang, "du.released", name=esc(r["name"]), who=esc(r["who"])) + "\n\n" + text, markup)
+        G = group_lang(entry)
+        left = ", ".join(esc(h["name"]) for h in r["duty"].get("holders") or []) or "—"
+        await broadcast(entry, t(G, "du.released", name=esc(r["name"]), who=esc(r["who"])) + "\n" + t(G, "du.now_held", who=left))
     # people and their order: the picker opens with the current order ticked
     elif action == "m" and a:
         x = await call(S.duties.get, team, user, int(a))
@@ -230,15 +221,6 @@ async def on_duties(cq: CallbackQuery, m: re.Match, entry, lang):
                                                     [(t(lang, "btn.cancel"), "du:x")]))
     elif action == "an" and a:
         await schedule_done(cq, entry, lang, {"every": "biweekly", "anchor": _d(a), "weekday": _d(a).weekday()})
-
-
-async def handed(cq: CallbackQuery, entry, lang, r: dict) -> None:
-    """Show the new holder on the card and tell the team."""
-    text, markup = card(lang, r["duty"])
-    frm = esc(r["from"]) if r["from"] else "—"
-    await edit(cq, t(lang, "du.handed", name=esc(r["name"]), to=esc(r["to"]), frm=frm) + "\n\n" + text, markup)
-    G = group_lang(entry)
-    await broadcast(entry, t(G, "du.handed", name=esc(r["name"]), to=esc(r["to"]), frm=frm))
 
 
 async def duty_picked(cq: CallbackQuery, entry, lang, st: dict) -> None:
