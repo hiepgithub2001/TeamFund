@@ -235,20 +235,17 @@ def report(lang: str, r: dict) -> str:
     return "\n".join(lines)
 
 
-async def daily_check() -> None:
-    """08:00 every day: tell the system admins what needs them. Silent when all is well."""
+async def weekly_report() -> None:
+    """Saturday 08:00: the full /ops report to each system admin, whatever it says (no daily warnings)."""
     try:
         r = await collect(None)
         for admin_id in settings.master_admin_ids:
+            if registry.master["bot"] is None:
+                return
             lang = await lang_for(admin_id, settings.default_lang)
-            issues = problems(lang, r)
-            if not issues or registry.master["bot"] is None:
-                continue
-            text = "\n".join([t(lang, "ops.daily", n=len(issues)), *[f"⚠️ {p}" for p in issues], "",
-                              t(lang, "ops.daily_more")])
             try:
-                await registry.master["bot"].send_message(admin_id, text)
+                await registry.master["bot"].send_message(admin_id, t(lang, "ops.weekly") + "\n\n" + report(lang, r))
             except Exception as e:
-                log.warning("daily check to %s: %s", admin_id, e)
+                log.warning("weekly report to %s: %s", admin_id, e)
     except Exception:
-        log.exception("daily check failed")
+        log.exception("weekly report failed")

@@ -172,7 +172,7 @@ def test_error_log_counts_errors_only():
     assert [m for _, m in h.since(60)] == ["ops-test: boom"]
 
 
-def test_daily_check_messages_admins_only_when_needed(monkeypatch):
+def test_weekly_report_goes_to_admins_even_when_all_is_well(monkeypatch):
     import asyncio
     from datetime import timedelta
     from app.interfaces.bot import ops, registry
@@ -194,11 +194,8 @@ def test_daily_check_messages_admins_only_when_needed(monkeypatch):
     monkeypatch.setattr(ops, "lang_for", lang_for)
     monkeypatch.setattr(ops.settings, "master_admin_ids", [1, 2])
     monkeypatch.setitem(registry.master, "bot", Bot())
-    asyncio.run(ops.daily_check())
-    assert sent == []  # all well: silence
-    state["r"] = {**fine, "disk": {"pct": 91, "used_gb": 1, "total_gb": 2}}
-    asyncio.run(ops.daily_check())
-    assert [c for c, _ in sent] == [1, 2] and "Daily check: 1 to look at" in sent[0][1] and "91%" in sent[0][1]
+    asyncio.run(ops.weekly_report())
+    assert [c for c, _ in sent] == [1, 2] and sent[0][1].startswith("🗓 <b>Weekly report</b>")
 
 
 def test_webhook_errors_from_a_restart_are_not_problems(monkeypatch):

@@ -7,8 +7,8 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 log = logging.getLogger("scheduler")
 
 
-def start(jobs, timezone: str, daily_check=None) -> AsyncIOScheduler:
-    """`jobs` is the JobUseCases; each job runs in a worker thread. `daily_check`: an async function run at 08:00
+def start(jobs, timezone: str, weekly_report=None) -> AsyncIOScheduler:
+    """`jobs` is the JobUseCases; each job runs in a worker thread. `weekly_report`: an async function run on Saturdays at 08:00.
     (the system admins' health check, which talks to Telegram itself)."""
     def threaded(fn):
         async def run():
@@ -23,8 +23,8 @@ def start(jobs, timezone: str, daily_check=None) -> AsyncIOScheduler:
     sched.add_job(threaded(jobs.late_fees), "cron", hour=0, minute=5, id="late_fees")  # once a day
     sched.add_job(threaded(jobs.matches), "cron", minute=10, id="matches")
     sched.add_job(threaded(jobs.duties), "cron", minute=12, id="duties")
-    if daily_check:
-        sched.add_job(daily_check, "cron", hour=8, minute=0, id="ops_check")
+    if weekly_report:
+        sched.add_job(weekly_report, "cron", day_of_week="sat", hour=8, minute=0, id="ops_weekly")
     sched.add_job(threaded(jobs.open_month), id="open_month_at_start")  # once, right away
     sched.add_job(threaded(jobs.matches), id="matches_at_start")
     sched.add_job(threaded(jobs.late_fees), id="late_fees_at_start")  # a restart never skips a day

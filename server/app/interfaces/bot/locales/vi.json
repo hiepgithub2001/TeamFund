@@ -634,8 +634,6 @@
  "ops.p_errors": "{n} lỗi trong 24 giờ. Gần nhất: <code>{last}</code>",
  "ops.p_unmatched": "<b>{team}</b>: {n} khoản ({amount}) chờ xử lý hơn {days} ngày. Mở /unmatched trong bot đội.",
  "ops.p_quiet": "<b>{team}</b>: {n} mã QR trong 7 ngày nhưng không nhận được giao dịch SePay nào. Kiểm tra webhook trên my.sepay.vn.",
- "ops.daily": "🩺 <b>Kiểm tra hằng ngày: {n} việc cần xem</b>",
- "ops.daily_more": "Xem đầy đủ: /ops",
  "ops.bot_restart_error": "lỗi lúc {at}, trước lần khởi động lại (Telegram đã gửi lại, không mất tin)",
  "tip.start": "💡 Đóng hộ người khác? Chọn nhiều tên, một mã QR cho tất cả. Muốn ủng hộ thêm: /donate",
  "tip.donate": "💡 Nhanh hơn: <code>/donate 50k</code> tạo mã QR ngay; ghi lý do phía sau: <code>/donate 50k đá giao lưu</code>.",
@@ -664,7 +662,7 @@
  "tip.transferowner": "💡 Không thấy tên? Người đó cần là quản lý trước: /requests",
  "tip.log": "💡 ↩️ = đã hoàn tác. Hoàn tác thao tác gần đây: /undo",
  "mtip.myteams": "💡 Thêm đội khác: /requestteam",
- "mtip.ops": "💡 8:00 mỗi sáng bạn cũng nhận tin nhắn nếu có việc cần xử lý; mọi thứ ổn thì không có tin.",
+ "mtip.ops": "💡 Thứ Bảy 8:00 hằng tuần bạn nhận báo cáo này tự động.",
  "cmd.sepayplan": "Hạn mức gói SePay (cảnh báo trước khi hết)",
  "ops.sepay": "<b>Gói SePay</b>",
  "ops.sepay_used": "{used} / {quota} giao dịch ({pct}%) từ {since}, bắt đầu lại {resets}",
@@ -674,7 +672,7 @@
  "m.plan_title": "📦 <b>Gói SePay</b> (mỗi tài khoản SePay một gói; các đội dùng chung tài khoản thì chung gói)",
  "m.plan_line": "{n}. {teams}: {used} giao dịch từ {since} · chu kỳ bắt đầu lại ngày {day}",
  "m.plan_line_none": "{n}. {teams}: {used} giao dịch từ {since} · chưa đặt hạn mức",
- "m.plan_usage": "Đặt hạn mức theo mục Gói dịch vụ trên my.sepay.vn (API SePay không cho biết):\n<code>/sepayplan 50</code>: 50 giao dịch mỗi chu kỳ, bắt đầu lại ngày 1\n<code>/sepayplan 50 15</code>: bắt đầu lại ngày 15\n<code>/sepayplan off</code>: bỏ\n/ops và kiểm tra lúc 8:00 sẽ cảnh báo từ 80%.",
+ "m.plan_usage": "Đặt hạn mức theo mục Gói dịch vụ trên my.sepay.vn (API SePay không cho biết):\n<code>/sepayplan 50</code>: 50 giao dịch mỗi chu kỳ, bắt đầu lại ngày 1\n<code>/sepayplan 50 15</code>: bắt đầu lại ngày 15\n<code>/sepayplan off</code>: bỏ\n/ops và báo cáo thứ Bảy sẽ cảnh báo từ 80%.",
  "m.plan_pick": "Gói này của tài khoản SePay nào?",
  "m.plan_done": "✅ Gói SePay của {teams}: {quota} giao dịch mỗi chu kỳ, bắt đầu lại ngày {day}. /ops sẽ cảnh báo từ 80%.",
  "m.plan_off": "✅ Đã bỏ gói SePay của {teams}: /ops chỉ hiện số giao dịch.",
@@ -801,5 +799,6 @@
  "du.btn_release": "❌ {name} thôi giữ",
  "du.released": "📌 <b>{name}</b>: {who} thôi giữ.",
  "du.now_held": "Đang giữ: {who}",
- "act.duty.release": "Bỏ người khỏi nhiệm vụ lâu dài"
+ "act.duty.release": "Bỏ người khỏi nhiệm vụ lâu dài",
+ "ops.weekly": "🗓 <b>Báo cáo tuần</b> (thứ Bảy 8:00)"
 }

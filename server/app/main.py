@@ -61,7 +61,7 @@ def create_app() -> FastAPI:
     async def lifespan(_: FastAPI):
         notifier.bind(asyncio.get_running_loop())
         await registry.start()
-        jobs = scheduler.start(services.jobs, settings.timezone, daily_check=ops.daily_check) if settings.run_jobs else None
+        jobs = scheduler.start(services.jobs, settings.timezone, weekly_report=ops.weekly_report) if settings.run_jobs else None
         yield
         if jobs:
             jobs.shutdown(wait=False)

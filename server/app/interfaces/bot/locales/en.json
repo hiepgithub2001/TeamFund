@@ -634,8 +634,6 @@
  "ops.p_errors": "{n} errors in 24 hours. Latest: <code>{last}</code>",
  "ops.p_unmatched": "<b>{team}</b>: {n} payments ({amount}) waiting over {days} days. Open /unmatched in the team bot.",
  "ops.p_quiet": "<b>{team}</b>: {n} QR codes in 7 days but no SePay transfer at all. Check the webhook on my.sepay.vn.",
- "ops.daily": "🩺 <b>Daily check: {n} to look at</b>",
- "ops.daily_more": "Full view: /ops",
  "ops.bot_restart_error": "error at {at}, before the last restart (Telegram retried, nothing lost)",
  "tip.start": "💡 Paying for others too? Tick several names: one QR covers them all. To give extra: /donate",
  "tip.donate": "💡 Faster: <code>/donate 50k</code> makes the QR at once; add the reason after it: <code>/donate 50k friendly match</code>.",
@@ -664,7 +662,7 @@
  "tip.transferowner": "💡 Not listed? They need to be a manager first: /requests",
  "tip.log": "💡 ↩️ = undone. Take back a recent action: /undo",
  "mtip.myteams": "💡 Another team: /requestteam",
- "mtip.ops": "💡 You also get a message at 08:00 when something needs you; nothing comes when all is well.",
+ "mtip.ops": "💡 You get this report by itself every Saturday at 08:00.",
  "cmd.sepayplan": "SePay plan limit (warns before it runs out)",
  "ops.sepay": "<b>SePay plan</b>",
  "ops.sepay_used": "{used} / {quota} transactions ({pct}%) since {since}, restarts {resets}",
@@ -674,7 +672,7 @@
  "m.plan_title": "📦 <b>SePay plans</b> (one per SePay account; teams on the same account share it)",
  "m.plan_line": "{n}. {teams}: {used} transactions since {since} · cycle restarts on day {day}",
  "m.plan_line_none": "{n}. {teams}: {used} transactions since {since} · limit not set",
- "m.plan_usage": "Set the limit from Gói dịch vụ on my.sepay.vn (SePay's API doesn't share it):\n<code>/sepayplan 50</code>: 50 transactions a cycle, restarting on the 1st\n<code>/sepayplan 50 15</code>: restarting on the 15th\n<code>/sepayplan off</code>: forget it\n/ops and the 08:00 check warn from 80%.",
+ "m.plan_usage": "Set the limit from Gói dịch vụ on my.sepay.vn (SePay's API doesn't share it):\n<code>/sepayplan 50</code>: 50 transactions a cycle, restarting on the 1st\n<code>/sepayplan 50 15</code>: restarting on the 15th\n<code>/sepayplan off</code>: forget it\n/ops and the Saturday report warn from 80%.",
  "m.plan_pick": "Which SePay account is this plan for?",
  "m.plan_done": "✅ SePay plan of {teams}: {quota} transactions a cycle, restarting on day {day}. /ops warns from 80%.",
  "m.plan_off": "✅ SePay plan of {teams} forgotten: /ops shows the count only.",
@@ -801,5 +799,6 @@
  "du.btn_release": "❌ {name} stops",
  "du.released": "📌 <b>{name}</b>: {who} no longer holds it.",
  "du.now_held": "Held by: {who}",
- "act.duty.release": "Take someone off a long-term duty"
+ "act.duty.release": "Take someone off a long-term duty",
+ "ops.weekly": "🗓 <b>Weekly report</b> (Saturday 08:00)"
 }
