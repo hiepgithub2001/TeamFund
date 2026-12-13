@@ -800,5 +800,10 @@
  "du.released": "📌 <b>{name}</b>: {who} no longer holds it.",
  "du.now_held": "Held by: {who}",
  "act.duty.release": "Take someone off a long-term duty",
- "ops.weekly": "🗓 <b>Weekly report</b> (Saturday 08:00)"
+ "ops.weekly": "🗓 <b>Weekly report</b> (Saturday 08:00)",
+ "du.btn_start": "⏭ Restart the turns from…",
+ "du.ask_start": "<b>{name}</b>: who takes the next turn? Those before them move to the end of the list (same order).",
+ "du.started": "⏭ The next turn starts from <b>{who}</b>; the coming dates are handed out again.",
+ "err.duty_not_repeating": "Only for repeating duties.",
+ "act.duty.start": "Restart a duty's turns"
 }

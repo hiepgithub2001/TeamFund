@@ -800,5 +800,10 @@
  "du.released": "📌 <b>{name}</b>: {who} thôi giữ.",
  "du.now_held": "Đang giữ: {who}",
  "act.duty.release": "Bỏ người khỏi nhiệm vụ lâu dài",
- "ops.weekly": "🗓 <b>Báo cáo tuần</b> (thứ Bảy 8:00)"
+ "ops.weekly": "🗓 <b>Báo cáo tuần</b> (thứ Bảy 8:00)",
+ "du.btn_start": "⏭ Bắt đầu lại lượt từ…",
+ "du.ask_start": "<b>{name}</b>: lượt tới bắt đầu từ ai? Những người đứng trước sẽ xuống cuối danh sách (giữ nguyên thứ tự).",
+ "du.started": "⏭ Lượt tới bắt đầu từ <b>{who}</b>; các ngày sắp tới đã được chia lại.",
+ "err.duty_not_repeating": "Chỉ dành cho nhiệm vụ có lịch lặp lại.",
+ "act.duty.start": "Bắt đầu lại lượt nhiệm vụ"
 }

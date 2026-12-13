@@ -1535,3 +1535,25 @@ def test_long_term_duty():
     token = svc.teams.web_link(tid, OWNER)["url"].rstrip("/").rsplit("/", 1)[1]
     ds = svc.web.page(token)["duties"]
     assert [d["name"] for d in ds] == ["Cầm bóng", "Tìm đối"] and len(ds[0]["holders"]) == 2 and ds[0]["next"] == []
+
+
+def test_duty_start_from_moves_the_ones_before_to_the_end():
+    """The first on the list did it early: the turns restart from the second, the first goes last."""
+    svc, clock, _ = make_services(datetime(2026, 12, 13, 23, 0))  # Sunday
+    tid = setup_team(svc)
+    an, bi, cu, du = [m["id"] for m in svc.members.add_members(tid, OWNER, [{"name": n} for n in ("An", "Bình", "Cường", "Dũng")])]
+    D = svc.duties
+    x = D.add(tid, OWNER, "Tìm đối", [an, bi, cu, du], "weekly", weekday=0)
+    assert [(n["day"], n["name"]) for n in x["next"]][:2] == [("2026-12-14", "An"), ("2026-12-21", "Bình")]
+    assert code(D.start_from, tid, MEMBER, x["id"], bi) == "not_manager"
+    r = D.start_from(tid, OWNER, x["id"], bi)
+    v = r["duty"]
+    assert [m["name"] for m in v["members"]] == ["Bình", "Cường", "Dũng", "An"]
+    assert [(n["day"], n["name"]) for n in v["next"]] == [("2026-12-14", "Bình"), ("2026-12-21", "Cường"),
+                                                          ("2026-12-28", "Dũng"), ("2027-01-04", "An")]
+    e = next(e for e in svc.undo.recent(tid, OWNER) if e["action"] == "duty.start")
+    svc.undo.undo(tid, OWNER, e["id"])
+    assert D.get(tid, None, x["id"])["next"][0]["name"] == "An"
+    D.start_from(tid, OWNER, x["id"], bi)
+    clock.advance(days=30)
+    assert [n["name"] for n in D.get(tid, None, x["id"])["next"]] == ["Bình", "Cường", "Dũng", "An"]  # goes on after An

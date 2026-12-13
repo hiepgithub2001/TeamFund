@@ -322,6 +322,28 @@ class DutyUseCases:
             uow.commit()
             return {"duty": self._view(uow, team, x), "name": x.name, "who": name}
 
+    def start_from(self, team_id: int, actor: int, duty_id: int, member_id: int) -> dict:
+        """The rotation starts again from `member_id` on the next date: the list turns round so they are first
+        (whoever was before them moves to the end, keeping the order), and the coming dates are handed out again
+        from them. E.g. the first on the list already did it early: start from the second."""
+        with self.d.uow() as uow:
+            team = manager_team(uow, team_id, actor)
+            x = self._duty(uow, team, duty_id)
+            if x.every == "ongoing":
+                raise DomainError(400, "duty_not_repeating")
+            order = list(x.members or [])
+            if member_id not in order:
+                raise DomainError(404, "not_found")
+            i = order.index(member_id)
+            x.members = order[i:] + order[:i]
+            today = self._today()
+            reassign(uow, x, uow.turns.of_duty(x.id, today), None)
+            fill(uow, x, today, self.d.clock.now())
+            names = self._names(uow, team)
+            audit(uow, self.d.clock, team.id, actor, "duty.start", target=x.name, after={"who": names.get(member_id)})
+            uow.commit()
+            return {"duty": self._view(uow, team, x), "name": x.name, "who": names.get(member_id)}
+
     def delete(self, team_id: int, actor: int, duty_id: int) -> dict:
         with self.d.uow() as uow:
             team = manager_team(uow, team_id, actor)

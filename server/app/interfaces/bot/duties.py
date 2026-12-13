@@ -69,6 +69,7 @@ def card(lang: str, x: dict):
         sched = []
     else:
         sched = [(t(lang, "du.btn_sched"), f"du:s:{i}")]
+        swaps.append([(t(lang, "du.btn_start"), f"du:sp:{i}")])
     return t(lang, "du.card") + "\n\n" + duty_block(lang, x), kb(
         *swaps, [(t(lang, "du.btn_people"), f"du:m:{i}"), *sched],
         [(t(lang, "du.btn_rename"), f"du:r:{i}"), (t(lang, "du.btn_delete"), f"du:d:{i}")],
@@ -172,6 +173,16 @@ async def on_duties(cq: CallbackQuery, m: re.Match, entry, lang):
                              day=day_label(lang, date.fromisoformat(r["other_day"])))
         text, markup = card(lang, r["duty"])
         await edit(cq, said + "\n\n" + text, markup)
+    # the rotation starts again from someone (e.g. the first did it early): pick who
+    elif action == "sp" and a:
+        x = await call(S.duties.get, team, user, int(a))
+        btn = [(f"{n}. {p['name']}"[:30], f"du:sf:{a}:{p['id']}") for n, p in enumerate(x["members"], 1)]
+        await edit(cq, t(lang, "du.ask_start", name=esc(x["name"])),
+                   kb(*[btn[i:i + 2] for i in range(0, len(btn), 2)], [(t(lang, "btn.back"), f"du:v:{a}")]))
+    elif action == "sf" and a and b:
+        r = await call(S.duties.start_from, team, user, int(a), int(b))
+        text, markup = card(lang, r["duty"])
+        await edit(cq, t(lang, "du.started", who=esc(r["who"])) + "\n\n" + text, markup)
     # someone no longer holds a long-term duty
     elif action == "rl" and a and b:
         r = await call(S.duties.release, team, user, int(a), int(b))
