@@ -6,7 +6,7 @@ from datetime import date, timedelta
 from ..domain.entities import Bill, Expense, Match, MatchSchedule, Payment, Team
 from .contacts import same
 from ..domain.errors import DomainError, invalid
-from ..domain.rules import MATCH_FILL_DAYS, MAX_FEE, MAX_MATCHES_AT_ONCE, fold, schedule_dates
+from ..domain.rules import MATCH_FILL_DAYS, MAX_FEE, MAX_MATCHES_AT_ONCE, fold, schedule_dates, split_share
 from . import billing
 from .access import get_team, manager_team
 from .people import audit, display_name
@@ -48,7 +48,7 @@ def match_dict(m: Match, today: date | None = None) -> dict:
     return {"id": m.id, "day": m.day.isoformat(), "weekday": m.day.weekday(), "at": m.at, "place": m.place,
             "opponent": m.opponent, "note": m.note, "status": m.status, "reason": m.reason,
             "schedule_id": m.schedule_id, "past": bool(today and m.day < today),
-            "paid": m.paid, "received": m.received, "fee": m.fee}
+            "paid": m.paid, "received": m.received, "fee": m.fee, "fee_total": m.fee_total}
 
 
 def schedule_dict(s: MatchSchedule) -> dict:
@@ -173,34 +173,153 @@ class MatchUseCases:
         return sorted(({"member_id": b.member_id, "name": names.get(b.member_id, "?"), "amount": b.amount,
                         "paid": b.status == "paid"} for b in bills), key=lambda r: r["name"].casefold())
 
-    def charge_players(self, team_id: int, actor: int, match_id: int, amount, member_ids: list) -> dict:
-        """People who play (or played) this match pay `amount` each for it, a bill titled after the match
-        ("Trận 20/11 vs FC X") in the match's month. Anyone already charged for it is skipped. The amount
-        is kept on the match as the next default. Undo takes the bills back."""
-        if not isinstance(amount, int) or isinstance(amount, bool) or not 1000 <= amount <= MAX_FEE or amount % 1000:
+    @staticmethod
+    def _amount(v, top: int = MAX_FEE) -> int:
+        if not isinstance(v, int) or isinstance(v, bool) or not 1000 <= v <= top or v % 1000:
             raise DomainError(400, "match_fee_amount")
-        if not isinstance(member_ids, list) or not member_ids \
-                or not all(isinstance(i, int) and not isinstance(i, bool) for i in member_ids):
+        return v
+
+    @staticmethod
+    def _bills(uow: UnitOfWork, m: Match) -> list[Bill]:
+        return [b for b in uow.bills.of_match(m.id) if b.status != "waived"]
+
+    def _reprice(self, uow: UnitOfWork, m: Match) -> None:
+        """Split mode: everyone's share of the total, again (who already paid keeps what they paid)."""
+        bills = self._bills(uow, m)
+        if not m.fee_total or not bills:
+            return
+        m.fee = split_share(m.fee_total, len(bills))
+        for b in bills:
+            if b.status == "unpaid":
+                b.amount = m.fee
+
+    @staticmethod
+    def _drop(uow: UnitOfWork, team: Team, b: Bill) -> None:
+        b.status = "waived"
+        for lb in uow.bills.late_of_team(team.id):
+            if lb.monthly_key == f"late:{b.id}" and lb.status == "unpaid":
+                lb.status = "waived"
+
+    @staticmethod
+    def _title(m: Match) -> str:
+        return (f"Trận {m.day:%d/%m}" + (f" vs {m.opponent}" if m.opponent else ""))[:100]
+
+    def _fee_result(self, uow, m: Match, **extra) -> dict:
+        return {"match": {**match_dict(m, self._today()), "players": self._players(uow, m)}, "title": self._title(m),
+                "amount": m.fee, "total": m.fee_total, **extra}
+
+    @staticmethod
+    def _ids(member_ids) -> list[int]:
+        if not isinstance(member_ids, list) or not all(isinstance(i, int) and not isinstance(i, bool) for i in member_ids):
+            raise invalid()
+        return list(dict.fromkeys(member_ids))
+
+    def charge_players(self, team_id: int, actor: int, match_id: int, amount, member_ids: list,
+                       total: int | None = None) -> dict:
+        """People who play (or played) this match pay `amount` each for it, a bill titled after the match
+        ("Trận 20/11 vs FC X") in the match's month; or, with `total`, that total split evenly among everyone
+        charged for it. Anyone already charged for it is skipped. The amount is kept on the match as the next
+        default. Undo takes the bills back."""
+        if total is not None:
+            total, amount = self._amount(total), 1000
+        else:
+            amount = self._amount(amount)
+        ids = self._ids(member_ids)
+        if not ids:
             raise invalid()
         with self.d.uow() as uow:
             team = manager_team(uow, team_id, actor)
             m = self._match(uow, team, match_id)
             uow.matches.lock(m.id)  # two managers charging at once: the second sees the first one's bills
-            already = {b.member_id for b in uow.bills.of_match(m.id) if b.status != "waived"}
-            chosen = [x for x in uow.members.of_team(team.id, ids=list(dict.fromkeys(member_ids)))
-                      if x.id not in already]
-            title = (f"Trận {m.day:%d/%m}" + (f" vs {m.opponent}" if m.opponent else ""))[:100]
-            now = self.d.clock.now()
+            already = {b.member_id for b in self._bills(uow, m)}
+            chosen = [x for x in uow.members.of_team(team.id, ids=ids) if x.id not in already]
+            title, now = self._title(m), self.d.clock.now()
             for x in chosen:
                 uow.bills.add(Bill(team_id=team.id, member_id=x.id, kind="charge", title=title,
                                    period=f"{m.day:%Y-%m}", amount=amount, match_id=m.id, created_at=now))
-            m.fee = amount
+            uow.flush()
+            m.fee_total, m.fee = total, amount
+            self._reprice(uow, m)
             names = sorted((x.name for x in chosen), key=str.casefold)
             audit(uow, self.d.clock, team.id, actor, "match.fee", target=title,
-                  after={"amount": amount, "members": names})
+                  after={"amount": m.fee, "total": total, "members": names})
             uow.commit()
-            return {"match": {**match_dict(m, self._today()), "players": self._players(uow, m)}, "title": title,
-                    "amount": amount, "charged": names, "skipped": len(set(member_ids)) - len(chosen)}
+            return self._fee_result(uow, m, charged=names, skipped=len(ids) - len(chosen))
+
+    def set_players(self, team_id: int, actor: int, match_id: int, member_ids: list) -> dict:
+        """Who plays, again: people ticked who weren't charged get a bill; people unticked who haven't paid
+        have theirs dropped; who already paid stays whatever the list says. In split mode the shares follow."""
+        ids = set(self._ids(member_ids))
+        with self.d.uow() as uow:
+            team = manager_team(uow, team_id, actor)
+            m = self._match(uow, team, match_id)
+            uow.matches.lock(m.id)
+            if not m.fee:
+                raise DomainError(400, "match_no_fee")
+            bills = self._bills(uow, m)
+            have = {b.member_id for b in bills}
+            gone = [b for b in bills if b.status == "unpaid" and b.member_id not in ids]
+            new = [x for x in uow.members.of_team(team.id, ids=sorted(ids - have))]
+            before = m.fee
+            for b in gone:
+                self._drop(uow, team, b)
+            title, now = self._title(m), self.d.clock.now()
+            for x in new:
+                uow.bills.add(Bill(team_id=team.id, member_id=x.id, kind="charge", title=title,
+                                   period=f"{m.day:%Y-%m}", amount=m.fee, match_id=m.id, created_at=now))
+            uow.flush()
+            self._reprice(uow, m)
+            names = uow.members.names
+            added = sorted(names({x.id for x in new}), key=str.casefold)
+            removed = sorted(names({b.member_id for b in gone}), key=str.casefold)
+            audit(uow, self.d.clock, team.id, actor, "match.players", target=title,
+                  after={"added": added, "removed": removed, "amount": m.fee})
+            uow.commit()
+            return self._fee_result(uow, m, added=added, removed=removed, changed=m.fee != before)
+
+    def set_fee(self, team_id: int, actor: int, match_id: int, amount: int | None = None,
+                total: int | None = None) -> dict:
+        """A new fee for everyone who hasn't paid yet: `amount` each, or `total` split evenly among all the
+        players (who already paid keeps what they paid)."""
+        if (amount is None) == (total is None):
+            raise invalid()
+        amount = self._amount(amount) if amount is not None else None
+        total = self._amount(total) if total is not None else None
+        with self.d.uow() as uow:
+            team = manager_team(uow, team_id, actor)
+            m = self._match(uow, team, match_id)
+            uow.matches.lock(m.id)
+            bills = self._bills(uow, m)
+            if not bills:
+                raise DomainError(400, "match_no_fee")
+            before = m.fee
+            m.fee_total = total
+            if amount is not None:
+                m.fee = amount
+                for b in bills:
+                    if b.status == "unpaid":
+                        b.amount = amount
+            self._reprice(uow, m)
+            audit(uow, self.d.clock, team.id, actor, "match.fee_amount", target=self._title(m),
+                  before={"amount": before}, after={"amount": m.fee, "total": total})
+            uow.commit()
+            return self._fee_result(uow, m, changed=m.fee != before,
+                                    owing=sorted(uow.members.names({b.member_id for b in bills if b.status == "unpaid"}),
+                                                 key=str.casefold))
+
+    def clear_fee(self, team_id: int, actor: int, match_id: int) -> dict:
+        """No fee for this match after all: every unpaid bill for it goes (paid ones stay paid)."""
+        with self.d.uow() as uow:
+            team = manager_team(uow, team_id, actor)
+            m = self._match(uow, team, match_id)
+            uow.matches.lock(m.id)
+            gone = [b for b in self._bills(uow, m) if b.status == "unpaid"]
+            for b in gone:
+                self._drop(uow, team, b)
+            removed = sorted(uow.members.names({b.member_id for b in gone}), key=str.casefold)
+            audit(uow, self.d.clock, team.id, actor, "match.fee_clear", target=self._title(m), after={"removed": removed})
+            uow.commit()
+            return self._fee_result(uow, m, removed=removed)
 
     def suggest_days(self, team_id: int, actor: int, n: int = 4) -> list[str]:
         """Days to offer when adding a match: the calendars' next free days, else the next weekend days."""

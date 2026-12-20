@@ -1354,6 +1354,45 @@ def test_match_fee():
     assert not any(b["title"] == "Trận 06/12" for g in svc.money.unpaid(tid) for b in g["bills"]), "undo takes it back"
 
 
+def test_match_fee_edit_players_amount_split_and_clear():
+    """An existing match fee can be changed: players added or dropped (who paid stays), a new amount for
+    whoever hasn't paid, a total split evenly that follows the players, or dropped altogether. All undoable."""
+    from datetime import date
+    svc, clock, _ = make_services(datetime(2026, 12, 18, 10, 0))
+    tid = setup_team(svc)
+    link_bank(svc, tid)
+    an, bi, cu, du = [m["id"] for m in svc.members.add_members(tid, OWNER, [{"name": n} for n in ("An", "Bình", "Cường", "Dũng")])]
+    mid = svc.matches.add(tid, OWNER, [{"day": date(2026, 12, 19), "opponent": "FC 16"}])[0]["id"]
+    M = svc.matches
+    assert code(M.set_players, tid, OWNER, mid, [an]) == "match_no_fee"
+    M.charge_players(tid, OWNER, mid, 35000, [an])
+    svc.money.markpaid(tid, OWNER, [an])
+    pl = lambda r: [(p["name"], p["amount"], p["paid"]) for p in r["match"]["players"]]
+    r = M.set_players(tid, OWNER, mid, [bi, cu])  # An paid: stays though unticked
+    assert r["added"] == ["Bình", "Cường"] and r["removed"] == []
+    assert pl(r) == [("An", 35000, True), ("Bình", 35000, False), ("Cường", 35000, False)]
+    assert code(M.set_players, tid, MEMBER, mid, [bi]) == "not_manager"
+    r = M.set_players(tid, OWNER, mid, [an, bi])  # Cường dropped
+    assert r["removed"] == ["Cường"] and [p[0] for p in pl(r)] == ["An", "Bình"]
+    assert not any(g["name"] == "Cường" for g in svc.money.unpaid(tid))
+    r = M.set_fee(tid, OWNER, mid, amount=40000)
+    assert pl(r) == [("An", 35000, True), ("Bình", 40000, False)] and r["changed"]
+    r = M.set_fee(tid, OWNER, mid, total=500000)  # split among 2: 250k; An keeps what they paid
+    assert r["total"] == 500000 and pl(r) == [("An", 35000, True), ("Bình", 250000, False)]
+    r = M.set_players(tid, OWNER, mid, [an, bi, cu, du])  # 4 now: 125k each
+    assert pl(r)[1:] == [("Bình", 125000, False), ("Cường", 125000, False), ("Dũng", 125000, False)]
+    assert code(M.set_fee, tid, OWNER, mid) == "invalid"
+    act = next(a for a in svc.undo.recent(tid, OWNER) if a["action"] == "match.players")
+    svc.undo.undo(tid, OWNER, act["id"])
+    assert [(p["name"], p["amount"]) for p in M.get(tid, OWNER, mid)["players"]] == [("An", 35000), ("Bình", 250000)]
+    r = M.clear_fee(tid, OWNER, mid)
+    assert r["removed"] == ["Bình"] and pl(r) == [("An", 35000, True)]
+    # a new fee split from the start
+    m2 = M.add(tid, OWNER, [{"day": date(2026, 12, 26)}])[0]["id"]
+    r = M.charge_players(tid, OWNER, m2, None, [an, bi, cu], total=100000)
+    assert r["amount"] == 34000 and r["total"] == 100000 and {p[1] for p in pl(r)} == {34000}
+
+
 def test_who_opened_the_bot(world):
     svc, _, _ = world
     tid = setup_team(svc)

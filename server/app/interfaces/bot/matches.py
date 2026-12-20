@@ -134,7 +134,8 @@ def match_view(lang: str, x: dict):
     if x.get("players"):
         ps = x["players"]
         done = sum(1 for p in ps if p["paid"])
-        lines.append(t(lang, "mt.fee_line", n=len(ps), paid=done))
+        lines.append(t(lang, "mt.fee_line", n=len(ps), paid=done)
+                     + (" · " + t(lang, "mt.fee_split", total=money(x["fee_total"], lang)) if x.get("fee_total") else ""))
         lines.append(", ".join(("✅ " if p["paid"] else "⏳ ") + esc(p["name"]) + (
             f" ({money(p['amount'], lang)})" if p["amount"] != ps[0]["amount"] else "") for p in ps))
         if all(p["amount"] == ps[0]["amount"] for p in ps):
@@ -144,10 +145,55 @@ def match_view(lang: str, x: dict):
     contact = [(t(lang, "mt.btn_contact"), f"ct:v:{x['contact_id']}")] if x.get("contact_id") else (
         [(t(lang, "mt.btn_save_contact"), f"mt:sc:{i}")] if x.get("opponent") else [])
     settle = [(t(lang, "mt.btn_paid"), f"mt:mp:{i}"), (t(lang, "mt.btn_received"), f"mt:mr:{i}")]
-    return "\n".join(lines), kb([(t(lang, "mt.btn_fee"), f"mt:f:{i}")], settle,
+    fee = (t(lang, "mt.btn_fee_edit", n=len(x["players"])), f"mt:fv:{i}") if x.get("players") else (t(lang, "mt.btn_fee"), f"mt:f:{i}")
+    return "\n".join(lines), kb([fee], settle,
                                 [(t(lang, "mt.btn_when"), f"mt:ed:{i}"), (t(lang, "mt.btn_opp"), f"mt:eo:{i}")],
                                 [(t(lang, "mt.btn_note"), f"mt:en:{i}"), cancel], contact,
                                 [(t(lang, "mt.btn_delete"), f"mt:d:{i}"), (t(lang, "btn.back"), "mt:l:5")])
+
+
+def fee_view(lang: str, x: dict):
+    """A match's fee: how much, who plays, who paid; add or drop players, change the amount, or drop it all."""
+    ps, i = x.get("players") or [], x["id"]
+    owed = sum(p["amount"] for p in ps if not p["paid"])
+    head = t(lang, "mt.fee_split_each", total=money(x["fee_total"], lang), n=len(ps), each=money(x["fee"], lang)) \
+        if x.get("fee_total") else t(lang, "mt.fee_each", amount=money(x["fee"] or 0, lang))
+    lines = [t(lang, "mt.fee_title", match=match_line(lang, x)), head,
+             t(lang, "mt.fee_counts", n=len(ps), paid=sum(1 for p in ps if p["paid"]), owed=money(owed, lang))]
+    lines += [("✅ " if p["paid"] else "⏳ ") + esc(p["name"]) + f" · {money(p['amount'], lang)}" for p in ps]
+    if any(p["paid"] for p in ps):
+        lines.append(t(lang, "mt.fee_paid_note"))
+    return "\n".join(lines), kb([(t(lang, "mt.btn_players"), f"mt:fp:{i}"), (t(lang, "mt.btn_fee_amount"), f"mt:fm:{i}")],
+                               [(t(lang, "mt.btn_fee_clear"), f"mt:fc:{i}"), (t(lang, "btn.back"), f"mt:v:{i}")])
+
+
+async def show_fee(ev, entry, lang, match_id: int, prefix: str = "", edit_in_place: bool = True) -> None:
+    x = await call(S.matches.get, tid(entry), ev.from_user.id, match_id)
+    if not x.get("players"):
+        await show_match(ev, entry, lang, match_id, prefix, edit_in_place)
+        return
+    text, markup = fee_view(lang, x)
+    await (edit(ev, prefix + text, markup) if edit_in_place else say(ev, prefix + text, reply_markup=markup))
+
+
+async def fee_changed(ev, entry, lang, r: dict, edit_in_place: bool = True) -> None:
+    """After players or the amount changed: the fee screen, and the team told who now owes what."""
+    G, m = group_lang(entry), r["match"]
+    said = []
+    if r.get("added"):
+        said.append(t(lang, "mt.fee_added", names=esc(", ".join(r["added"]))))
+    if r.get("removed"):
+        said.append(t(lang, "mt.fee_removed", names=esc(", ".join(r["removed"]))))
+    if r.get("changed"):
+        said.append(t(lang, "mt.fee_now", amount=money(r["amount"], lang)))
+    await show_fee(ev, entry, lang, m["id"], ("\n".join(said) + "\n\n") if said else "", edit_in_place)
+    owing = [p["name"] for p in m["players"] if not p["paid"]]
+    from .team import pay_keyboard
+    if r.get("removed"):
+        await broadcast(entry, t(G, "group.match_fee_removed", title=esc(r["title"]), names=esc(", ".join(r["removed"]))))
+    if owing and (r.get("added") or r.get("changed")):
+        await broadcast(entry, t(G, "group.match_fee", title=esc(r["title"]), amount=money(r["amount"], G),
+                                 names=esc(", ".join(owing))), reply_markup=pay_keyboard(G, entry.username))
 
 
 async def show_match(ev, entry, lang, match_id: int, prefix: str = "", edit_in_place: bool = True) -> None:
@@ -350,15 +396,65 @@ async def on_matches(cq: CallbackQuery, m: re.Match, entry, lang):
         await show_match(cq, entry, lang, int(a), t(lang, "mt.updated") + "\n\n")
     elif action == "en" and a:
         await ask(cq, lang, {"type": "mt_note", "id": int(a)}, t(lang, "mt.ask_note"), "áo trắng")
-    elif action == "f" and a:  # a fee for the people who play it: how much each (last amount one tap away)
+    elif action == "f" and a:  # a fee for the people who play it: how much each, or a total split among them
         x = await call(S.matches.get, team, user, int(a))
+        if x.get("players"):  # already has one: open it
+            text, markup = fee_view(lang, x)
+            await edit(cq, text, markup)
+            return
         quick = [(t(lang, "mt.fee_again", amount=money(x["fee"], lang)), f"mt:fa:{a}:{x['fee']}")] if x.get("fee") else []
         set_state(ikey(cq), {"type": "mt_fee", "id": int(a)}, 600)
         await say(cq, t(lang, "mt.ask_fee", match=match_line(lang, x)),
-                  reply_markup=kb(quick, [(t(lang, "btn.cancel"), f"mt:v:{a}")]) if quick else FORCE)
+                  reply_markup=kb(quick, [(t(lang, "mt.btn_split"), f"mt:ft:{a}")], [(t(lang, "btn.cancel"), f"mt:v:{a}")]))
     elif action == "fa" and a and b:
         del_state(ikey(cq))
         await fee_picker(cq, entry, lang, int(a), int(b))
+    elif action in ("ft", "fn") and a:  # the total to split: typed, or what was paid for the match
+        x = await call(S.matches.get, team, user, int(a))
+        set_state(ikey(cq), {"type": "mt_fee_total" if action == "ft" else "mt_fee_newtotal", "id": int(a)}, 600)
+        cost = x.get("fee_total") or x.get("paid")
+        quick = [(t(lang, "mt.split_quick", amount=money(cost, lang)), f"mt:{'fs' if action == 'ft' else 'fns'}:{a}:{cost}")] \
+            if cost and cost % 1000 == 0 else []
+        await say(cq, t(lang, "mt.ask_total", match=match_line(lang, x)),
+                  reply_markup=kb(quick, [(t(lang, "btn.cancel"), f"mt:v:{a}")]) if quick else FORCE)
+    elif action == "fs" and a and b:
+        del_state(ikey(cq))
+        await fee_picker(cq, entry, lang, int(a), None, int(b))
+    elif action == "fns" and a and b:
+        del_state(ikey(cq))
+        await fee_changed(cq, entry, lang, await call(S.matches.set_fee, team, user, int(a), total=int(b)))
+    elif action == "fv" and a:
+        await show_fee(cq, entry, lang, int(a))
+    elif action == "fp" and a:  # who plays: the picker with the players ticked, the ones who paid locked
+        x = await call(S.matches.get, team, user, int(a))
+        ps = x.get("players") or []
+        paid = [p["member_id"] for p in ps if p["paid"]]
+        listed = {p["member_id"] for p in ps}
+        members = [{"id": p["member_id"], "label": p["name"] + (" 💰" if p["paid"] else "")} for p in ps] + [
+            {"id": m["id"], "label": m["name"]} for m in await call(S.members.list_members, team, user)
+            if m["status"] == "active" and m["id"] not in listed]
+        from .team import open_picker
+        title = t(lang, "mt.players_pick", match=match_line(lang, x), how=(
+            t(lang, "mt.fee_split", total=money(x["fee_total"], lang)) if x.get("fee_total")
+            else t(lang, "mt.fee_each", amount=money(x["fee"], lang))))
+        await open_picker(cq, lang, {"kind": "match_players", "title": title, "options": members,
+                                     "selected": [p["member_id"] for p in ps], "locked": paid,
+                                     "data": {"match_id": int(a), "amount": x["fee"], "total": x.get("fee_total")}})
+    elif action == "fm" and a:  # a new amount: each, or a total split
+        x = await call(S.matches.get, team, user, int(a))
+        set_state(ikey(cq), {"type": "mt_fee_amount", "id": int(a)}, 600)
+        await say(cq, t(lang, "mt.ask_fee_amount", match=match_line(lang, x)),
+                  reply_markup=kb([(t(lang, "mt.btn_split"), f"mt:fn:{a}")], [(t(lang, "btn.cancel"), f"mt:fv:{a}")]))
+    elif action == "fc" and a:
+        x = await call(S.matches.get, team, user, int(a))
+        await edit(cq, t(lang, "mt.ask_fee_clear", match=match_line(lang, x)),
+                   kb([(t(lang, "btn.yes_delete"), f"mt:fcy:{a}"), (t(lang, "btn.cancel"), f"mt:fv:{a}")]))
+    elif action == "fcy" and a:
+        r = await call(S.matches.clear_fee, team, user, int(a))
+        await show_match(cq, entry, lang, int(a), t(lang, "mt.fee_cleared") + "\n\n")
+        if r["removed"]:
+            G = group_lang(entry)
+            await broadcast(entry, t(G, "group.match_fee_removed", title=esc(r["title"]), names=esc(", ".join(r["removed"]))))
     elif action in ("mp", "mr") and a:  # money after the match: we paid / they paid
         x = await call(S.matches.get, team, user, int(a))
         kind = "paid" if action == "mp" else "received"
@@ -700,8 +796,8 @@ async def on_contacts(cq: CallbackQuery, m: re.Match, entry, lang):
         await edit(cq, t(lang, "cancelled"))
 
 
-async def fee_picker(ev, entry, lang, match_id: int, amount: int) -> None:
-    """Who pays the match fee: members not charged for it yet, nobody ticked."""
+async def fee_picker(ev, entry, lang, match_id: int, amount: int | None, total: int | None = None) -> None:
+    """Who pays the match fee (`amount` each, or `total` split): members not charged for it yet, nobody ticked."""
     from .team import open_picker
     x = await call(S.matches.get, tid(entry), ev.from_user.id, match_id)
     done = {p["member_id"] for p in x.get("players") or []}
@@ -711,9 +807,11 @@ async def fee_picker(ev, entry, lang, match_id: int, amount: int) -> None:
         await say(ev, t(lang, "mt.fee_nobody"))
         return
     await open_picker(ev, lang, {
-        "kind": "match_fee", "title": t(lang, "mt.fee_pick", match=match_line(lang, x), amount=money(amount, lang)),
+        "kind": "match_fee",
+        "title": t(lang, "mt.fee_pick_split", match=match_line(lang, x), total=money(total, lang)) if total
+        else t(lang, "mt.fee_pick", match=match_line(lang, x), amount=money(amount, lang)),
         "options": [{"id": m["id"], "label": m["name"]} for m in members], "selected": [],
-        "data": {"match_id": match_id, "amount": amount}})
+        "data": {"match_id": match_id, "amount": amount, "total": total}})
 
 
 # ---- typed replies for the prompts above ------------------------------------------------------------
@@ -785,6 +883,17 @@ async def on_reply(message: Message, entry, lang):
             await again("mt.ask_fee_short", "50k")
             return
         await fee_picker(message, entry, lang, st["id"], amount)
+    elif kind in ("mt_fee_total", "mt_fee_newtotal", "mt_fee_amount"):
+        amount = parse_amount(text)
+        if not amount or amount % 1000:
+            await again("mt.ask_fee_short", "500k")
+            return
+        if kind == "mt_fee_total":
+            await fee_picker(message, entry, lang, st["id"], None, amount)
+        else:
+            r = await call(S.matches.set_fee, team, user, st["id"],
+                           **({"total": amount} if kind == "mt_fee_newtotal" else {"amount": amount}))
+            await fee_changed(message, entry, lang, r, edit_in_place=False)
     elif kind == "mt_money":
         amount, note = amount_and_title(text)
         if " " not in text.strip():

@@ -20,7 +20,7 @@ def user_info(uow: UnitOfWork, tg_id: int) -> dict:
 UNDOABLE = {"expense.add", "income.add", "payment.cash", "payment.assign", "payment.other_income", "entry.edit", "bill.charge",
             "bill.split", "bill.waive", "plan.save", "plan.window", "plan.delete", "plan.terms", "team.settings", "rules.edit", "charge.terms", "bill.due", "member.add",
             "member.update", "member.remove",
-            "match.add", "match.update", "match.money", "match.fee", "match.delete", "match.cancel", "match.restore", "schedule.add", "schedule.update",
+            "match.add", "match.update", "match.money", "match.fee", "match.players", "match.fee_amount", "match.fee_clear", "match.delete", "match.cancel", "match.restore", "schedule.add", "schedule.update",
             "schedule.stop", "contact.save", "contact.update", "contact.delete",
             "duty.add", "duty.update", "duty.delete", "duty.swap", "duty.release", "duty.start"}
 

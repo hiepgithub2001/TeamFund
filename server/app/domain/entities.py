@@ -274,6 +274,7 @@ class Match:
     paid: int | None = None      # what the team paid the opponent for it (recorded as an expense)
     received: int | None = None  # what the opponent paid the team (recorded as income)
     fee: int | None = None       # what each player charged for this match pays (set by a manager, per match)
+    fee_total: int | None = None  # set: the fee is this total split evenly among the players (`fee` = the share)
     created_at: datetime | None = None
     id: int | None = None
 

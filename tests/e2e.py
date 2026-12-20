@@ -1061,15 +1061,31 @@ async def main():
         await T(cb_update(OWNER, "k:t:1", fp["message_id"]))
         await T(cb_update(OWNER, "k:ok", fp["message_id"]))
         await wait_sent(lambda c: c["method"] == "editMessageText" and "Charged 2 players 40,000đ each" in c["params"]["text"]
-                        and "Match fee: 2 players, 0 paid" in c["params"]["text"], "players charged, shown on the card")
+                        and "2 players · 0 paid" in c["params"]["text"], "players charged, fee screen")
         await wait_sent(to(MEMBER, "Trận 26/10 vs Tăng High</b>: 40,000đ each"), "followers told")
+        # the fee again: its own screen; add a player, split what was paid, drop it
         await T(cb_update(OWNER, pm.replace("mt:v:", "mt:f:"), pastv["message_id"]))
-        again = await wait_sent(lambda c: to(OWNER, "How much does each player pay")(c)
-                                and "mt:fa:" in json.dumps(c["params"].get("reply_markup")), "last amount one tap away")
-        await T(cb_update(OWNER, next(d for d in buttons(again) if d.startswith("mt:fa:")), again["message_id"]))
-        rest = await wait_sent(lambda c: to(OWNER, "Who plays this match")(c) and c is not fp, "only those not charged yet")
-        assert len([b for b in buttons(rest) if b.startswith("k:t:")]) == len([b for b in buttons(fp) if b.startswith("k:t:")]) - 2
-        await T(cb_update(OWNER, "k:x", rest["message_id"]))
+        fv = await wait_sent(lambda c: c["method"] == "editMessageText" and "<b>Match fee</b>" in c["params"]["text"]
+                             and "2 players · 0 paid · 80,000đ still owed" in c["params"]["text"], "fee screen")
+        assert {"mt:fp:", "mt:fm:", "mt:fc:"} <= {d[:6] for d in buttons(fv)}, buttons(fv)
+        mid_ = pm.split(":")[2]
+        await T(cb_update(OWNER, f"mt:fp:{mid_}", fv["message_id"]))
+        pp = await wait_sent(to(OWNER, "Tap names to add or drop players"), "players picker, ticked")
+        assert sum(1 for row in pp["params"]["reply_markup"]["inline_keyboard"] for x in row if x["text"].startswith("✅")) == 2
+        await T(cb_update(OWNER, "k:t:2", pp["message_id"]))
+        await T(cb_update(OWNER, "k:ok", pp["message_id"]))
+        await wait_sent(lambda c: "➕ Added:" in (c["params"].get("text") or "") and "3 players" in c["params"]["text"], "one more player")
+        await T(cb_update(OWNER, f"mt:fm:{mid_}", fv["message_id"]))
+        await wait_sent(to(OWNER, "New fee each?"), "new amount asked")
+        await T(cb_update(OWNER, f"mt:fn:{mid_}", fv["message_id"]))
+        tq = await wait_sent(lambda c: to(OWNER, "What total is split?")(c) and "mt:fns:" in json.dumps(c["params"].get("reply_markup")),
+                             "total asked, what was paid one tap away")
+        await T(cb_update(OWNER, next(d for d in buttons(tq) if d.startswith("mt:fns:")), tq["message_id"]))
+        await wait_sent(lambda c: "300,000đ split among 3: <b>100,000đ</b> each" in (c["params"].get("text") or ""), "split")
+        await T(cb_update(OWNER, f"mt:fc:{mid_}", fv["message_id"]))
+        await T(cb_update(OWNER, f"mt:fcy:{mid_}", fv["message_id"]))
+        await wait_sent(lambda c: "Fee dropped" in (c["params"].get("text") or ""), "fee dropped")
+        await wait_sent(to(MEMBER, "fee dropped for"), "followers told it's dropped")
 
         FAN = 777001  # someone who just opened the bot
         await T(text_update(FAN, "/matches"))

@@ -108,6 +108,8 @@ async def broadcast(entry, text: str, photo: str | None = None, reply_markup=Non
 def picker_keyboard(lang, st):
     per_row = 1 if st["kind"] in ("pay", "markpaid", "assign", "plan", "window") else 2
     def mark(o):  # a duty's people are numbered in the order tapped: that's their turn order
+        if o["id"] in (st.get("locked") or []):
+            return "🔒"
         if o["id"] not in st["selected"]:
             return "☐"
         return f"{st['selected'].index(o['id']) + 1}." if st["kind"] == "duty" else "✅"
@@ -133,7 +135,10 @@ def picker_keyboard(lang, st):
             return kb(*rows)
         confirm = t(lang, "du.btn_save", n=n) if st["kind"] == "duty" else t(lang, "btn.confirm", n=n)
         amount = (st.get("data") or {}).get("amount")
-        if st["kind"] == "match_fee" and n and amount:
+        total = (st.get("data") or {}).get("total")
+        if st["kind"] in ("match_fee", "match_players") and n and total:  # split: everyone's share
+            confirm += " · " + t(lang, "pick.each", amount=money(split_share(total, n), lang))
+        elif st["kind"] in ("match_fee", "match_players") and n and amount:
             confirm += " · " + t(lang, "pick.total", amount=money(amount * n, lang))
         if st["kind"] in ("charge", "split") and n and amount:  # what the choice costs
             confirm += " · " + (t(lang, "pick.total", amount=money(amount * n, lang)) if st["kind"] == "charge"
@@ -247,15 +252,22 @@ async def on_picker_confirm(cq: CallbackQuery, entry, lang, st, key) -> None:
         await open_window_menu(cq, lang, plan, chosen, edit_in_place=True)
     elif st["kind"] == "match_fee":
         dt = st["data"]
-        r = await call(S.matches.charge_players, tid(entry), cq.from_user.id, dt["match_id"], dt["amount"], ids)
+        r = await call(S.matches.charge_players, tid(entry), cq.from_user.id, dt["match_id"], dt["amount"], ids,
+                       total=dt.get("total"))
         del_state(key)
         await cq.answer()
-        from .matches import match_view
-        text, markup = match_view(lang, {**await call(S.matches.get, tid(entry), cq.from_user.id, dt["match_id"])})
+        from .matches import fee_view
+        text, markup = fee_view(lang, r["match"])
         await edit(cq, t(lang, "mt.fee_done", n=len(r["charged"]), amount=money(r["amount"], lang)) + "\n\n" + text, markup)
         if r["charged"]:
             await broadcast(entry, t(G, "group.match_fee", title=esc(r["title"]), amount=money(r["amount"], G),
                                      names=esc(", ".join(r["charged"]))), reply_markup=pay_keyboard(G, entry.username))
+    elif st["kind"] == "match_players":
+        r = await call(S.matches.set_players, tid(entry), cq.from_user.id, st["data"]["match_id"], ids)
+        del_state(key)
+        await cq.answer()
+        from .matches import fee_changed
+        await fee_changed(cq, entry, lang, r)
     elif st["kind"] == "assign":
         r = await call(S.money.assign, tid(entry), cq.from_user.id, st["data"]["payment_id"], ids)
         del_state(key)
@@ -275,11 +287,15 @@ async def on_picker(cq: CallbackQuery, m: re.Match, entry, lang):
         return
     if action == "t":
         idx = int(arg)
+        if idx < len(st["options"]) and st["options"][idx]["id"] in (st.get("locked") or []):
+            await cq.answer(t(lang, "pick.locked"), show_alert=True)
+            return
         if idx < len(st["options"]):
             oid = st["options"][idx]["id"]
             st["selected"] = [x for x in st["selected"] if x != oid] if oid in st["selected"] else st["selected"] + [oid]
     elif action == "a":
-        st["selected"] = [] if len(st["selected"]) == len(st["options"]) else [o["id"] for o in st["options"]]
+        locked = list(st.get("locked") or [])
+        st["selected"] = locked if len(st["selected"]) == len(st["options"]) else [o["id"] for o in st["options"]]
     elif action == "r":
         unpaid = await call(S.money.unpaid, tid(entry))
         if not unpaid:
