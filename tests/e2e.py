@@ -233,6 +233,9 @@ async def main():
         deletes = sum(c["method"] == "deleteMessage" for c in calls)
         await T(text_update(OWNER, f"/sepaytoken {SEPAY_TOKEN}"))
         await wait_sent(to(OWNER, "SePay token saved"), "token saved")
+        await T(text_update(OWNER, "/token"))
+        tk = await wait_sent(to(OWNER, "The team's SePay token"), "token shown to the owner")
+        assert f"<code>{SEPAY_TOKEN}</code>" in tk["params"]["text"]
         # the SePay plan: the count comes from SePay, the limit from the owner; /ops warns from 80%
         await M(text_update(SUPER, "/ops"))
         ops = await wait_sent(lambda c: to(SUPER, "System health")(c) and "SePay plan" in c["params"]["text"], "ops sepay")

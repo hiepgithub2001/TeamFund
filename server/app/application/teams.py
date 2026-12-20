@@ -197,6 +197,12 @@ class TeamUseCases:
             uow.commit()
             return {"bank_accounts": len(accounts)}
 
+    def sepay_token(self, team_id: int, actor: int) -> str | None:
+        """The team's SePay API token, for its owner and managers (/token)."""
+        with self.d.uow() as uow:
+            team = manager_team(uow, team_id, actor)
+            return self.d.cipher.decrypt(team.sepay_token_enc) if team.sepay_token_enc else None
+
     # ---- bank account: only from the owner's SePay -------------------------------------------------
     # The team's account is never typed: it is picked from the accounts linked in the owner's SePay, so
     # SePay is sure to watch it, the right VA is used for banks that need one, and the webhook follows.

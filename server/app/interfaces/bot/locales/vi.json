@@ -831,5 +831,8 @@
  "err.match_no_fee": "Trận này chưa có phí người đá.",
  "act.match.players": "Sửa người đá (phí trận)",
  "act.match.fee_amount": "Đổi mức phí trận",
- "act.match.fee_clear": "Bỏ phí trận"
+ "act.match.fee_clear": "Bỏ phí trận",
+ "tok.show": "🔑 Token SePay của đội:\n<code>{token}</code>",
+ "tok.none": "Đội chưa có token SePay. Gửi <code>/sepaytoken TOKEN</code> để cài.",
+ "cmd.token": "Xem token SePay của đội"
 }

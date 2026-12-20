@@ -2033,6 +2033,15 @@ async def cmd_sepaytoken(message: Message, command: CommandObject, entry, lang):
     await save_sepay_token(message, entry, lang, token, delete=False)
 
 
+@router.message(Command("token"))
+async def cmd_token(message: Message, entry, lang):
+    """/token: the team's SePay API token, in full, for its owner and managers."""
+    if not await allow(message, entry, lang, "manager"):
+        return
+    token = await call(S.teams.sepay_token, tid(entry), message.from_user.id)
+    await message.answer(t(lang, "tok.show", token=esc(token)) if token else t(lang, "tok.none"))
+
+
 async def ask_sepay_token(ev, entry, lang):
     msg = ev.message if isinstance(ev, CallbackQuery) else ev
     set_state(input_key(msg.bot.id, msg.chat.id), {"type": "sepay_token"}, 600)

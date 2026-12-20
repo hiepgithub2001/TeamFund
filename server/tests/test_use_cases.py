@@ -201,8 +201,11 @@ def test_sepay_webhook_sync():
     assert code(teams.set_sepay_token, tid, OWNER, "short") == "invalid"
     assert code(teams.set_sepay_token, tid, OWNER, "W" * 40) == "sepay_token_invalid"
     assert code(teams.set_sepay_token, tid, MANAGER, FakeSepay.TOKEN) in ("not_owner", "not_manager")
+    assert teams.sepay_token(tid, OWNER) is None
     teams.set_sepay_token(tid, OWNER, FakeSepay.TOKEN)
     assert teams.sepay_info(tid, OWNER)["token_set"]
+    assert teams.sepay_token(tid, OWNER) == FakeSepay.TOKEN  # /token
+    assert code(teams.sepay_token, tid, MEMBER) == "not_manager"
     assert code(teams.bank_options, tid, MANAGER) in ("not_owner", "not_manager")
     opts = teams.bank_options(tid, OWNER)
     assert [(o["bank"], o["account"], o["va"], o["current"]) for o in opts] == [("VietinBank", "101003630278", None, False)]
