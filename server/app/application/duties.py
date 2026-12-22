@@ -210,8 +210,11 @@ class DutyUseCases:
 
     def _view(self, uow, team: Team, x: Duty) -> dict:
         names = self._names(uow, team)
-        if x.every != "ongoing":
-            return duty_dict(x, names, uow.turns.of_duty(x.id, self._today())[:AHEAD_TURNS])
+        if x.every != "ongoing":  # the turn still running (the last date before today) shows above the coming ones
+            today = self._today()
+            before = [t for t in uow.turns.of_duty(x.id) if t.day < today]
+            return {**duty_dict(x, names, uow.turns.of_duty(x.id, today)[:AHEAD_TURNS]),
+                    "current": turn_dict(before[-1], names) if before and before[-1].member_id in names else None}
         since = {t.member_id: t.day for t in uow.turns.of_duty(x.id)}
         return {**duty_dict(x, names, []),
                 "holders": [{"member_id": m, "name": names[m], "since": since[m].isoformat()}

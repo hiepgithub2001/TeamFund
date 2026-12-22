@@ -834,5 +834,6 @@
  "act.match.fee_clear": "Drop a match fee",
  "tok.show": "🔑 The team's SePay token:\n<code>{token}</code>",
  "tok.none": "The team has no SePay token yet. Send <code>/sepaytoken TOKEN</code> to set it.",
- "cmd.token": "Show the team's SePay token"
+ "cmd.token": "Show the team's SePay token",
+ "du.current": "⏳ <i>(in progress)</i>"
 }

@@ -1587,6 +1587,7 @@ def test_duty_start_from_moves_the_ones_before_to_the_end():
     D = svc.duties
     x = D.add(tid, OWNER, "Tìm đối", [an, bi, cu, du], "weekly", weekday=0)
     assert [(n["day"], n["name"]) for n in x["next"]][:2] == [("2026-12-14", "An"), ("2026-12-21", "Bình")]
+    assert x["current"] is None  # nothing done yet
     assert code(D.start_from, tid, MEMBER, x["id"], bi) == "not_manager"
     r = D.start_from(tid, OWNER, x["id"], bi)
     v = r["duty"]
@@ -1599,3 +1600,6 @@ def test_duty_start_from_moves_the_ones_before_to_the_end():
     D.start_from(tid, OWNER, x["id"], bi)
     clock.advance(days=30)
     assert [n["name"] for n in D.get(tid, None, x["id"])["next"]] == ["Bình", "Cường", "Dũng", "An"]  # goes on after An
+    clock.advance(days=2)  # Tuesday: last Monday's turn is still running and shows above the coming ones
+    v = D.get(tid, None, x["id"])
+    assert v["current"]["day"] < v["next"][0]["day"] and v["current"]["name"] == "An" and v["next"][0]["name"] == "Bình"

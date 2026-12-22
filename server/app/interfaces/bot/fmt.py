@@ -49,10 +49,37 @@ def strip_tags(s: str) -> str:
     return re.sub(r"<[^>]+>", "", s)
 
 
-# 15/10/2026, 15-10-2026, 15/10/26, 15-10-26, or 15/10, 15-10 (this year); one separator throughout
+# 15/10/2026, 15-10-2026, 15/10/26, 15-10-26, or 15/10, 15-10 (this year, or last year's
+# if that's within 2 months back and this year's is ahead); one separator throughout
 _DATE_RE = re.compile(r"^(.*\S)\s+(\d{1,2})([/-])(\d{1,2})(?:\3(\d{4}|\d{2}))?$", re.S)
 # 10/2026, 10-2026: the 1st of that month (a 4-digit year, so it can't be confused with a day and month)
 _MONTH_RE = re.compile(r"^(.*\S)\s+(\d{1,2})[/-](\d{4})$", re.S)
+
+
+def nearest_day(today: date, month: int, day: int, past: bool = False) -> date:
+    """A day and month with no year: the year that puts it closest to today (01/01 typed on 22/12 is next
+    year's; 28/12 typed in January is last year's). With `past` (money records): this year's, or last year's
+    when this year's is still ahead and last year's was in the last 2 months (28/12 typed on 05/01); a date
+    further ahead stays ahead so the use case refuses it. ValueError if there's no such day (31/02)."""
+    if past:
+        d = date(today.year, month, day)
+        if d > today:
+            try:
+                last = date(today.year - 1, month, day)
+            except ValueError:
+                return d
+            if (today - last).days <= 62:
+                return last
+        return d
+    days = []
+    for y in (today.year - 1, today.year, today.year + 1):
+        try:
+            days.append(date(y, month, day))
+        except ValueError:
+            pass
+    if not days:
+        raise ValueError("no such day")
+    return min(days, key=lambda x: (abs((x - today).days), x < today))
 
 
 def split_date(text: str, today: date) -> tuple[str, date | None, bool]:
@@ -68,9 +95,8 @@ def split_date(text: str, today: date) -> tuple[str, date | None, bool]:
         except ValueError:
             return mm.group(1).strip(), None, False
     title, d, mo, y = m.group(1).strip(), int(m.group(2)), int(m.group(4)), m.group(5)
-    year = (2000 + int(y) if len(y) == 2 else int(y)) if y else today.year
     try:
-        return title, date(year, mo, d), True
+        return title, date(2000 + int(y) if len(y) == 2 else int(y), mo, d) if y else nearest_day(today, mo, d, past=True), True
     except ValueError:
         return title, None, False
 
@@ -143,9 +169,8 @@ def parse_match(text: str, today: date) -> dict | None:
     if not m:
         return None
     d, mo, y = int(m.group(1)), int(m.group(2)), m.group(3)
-    year = (int(y) + (2000 if len(y) == 2 else 0)) if y else today.year
     try:
-        day = date(year, mo, d)
+        day = date(int(y) + (2000 if len(y) == 2 else 0), mo, d) if y else nearest_day(today, mo, d)
     except ValueError:
         return None
     rest, place = text[m.end():], None

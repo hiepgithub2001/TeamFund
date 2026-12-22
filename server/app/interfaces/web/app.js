@@ -44,7 +44,7 @@ const T = {
     lateCharge: "Phạt trễ {n} ngày ({x})",
     tabRules: "Nội quy", rules: "Nội quy của đội", rulesUpdated: "Cập nhật {d}",
     tabDuties: "Phân công", dutyTable: "Lịch phân công", dDay: "Ngày", dJob: "Việc", dWho: "Người làm",
-    dOrder: "Thứ tự", dSwapped: "đổi lượt", noDuties: "Chưa có phân công.",
+    dOrder: "Thứ tự", dSwapped: "đổi lượt", dNow: "đang làm", noDuties: "Chưa có phân công.",
     wdl: ["Thứ 2", "Thứ 3", "Thứ 4", "Thứ 5", "Thứ 6", "Thứ 7", "Chủ nhật"],
     eWeekly: "{wd} hằng tuần", eBiweekly: "{wd}, 2 tuần một lần", eMonth: "{wd} {nth} hằng tháng", eMday: "Ngày {d} hằng tháng",
     nth: "tuần {n}", nthLast: "tuần cuối", eOngoing: "Lâu dài", dSince: "từ {d}", dNobody: "Chưa ai giữ",
@@ -90,7 +90,7 @@ const T = {
     lateCharge: "Late fee, {n} days ({x})",
     tabRules: "Rules", rules: "Team rules", rulesUpdated: "Updated {d}",
     tabDuties: "Duties", dutyTable: "Duty roster", dDay: "Date", dJob: "Duty", dWho: "Who",
-    dOrder: "Order", dSwapped: "swapped", noDuties: "No duties yet.",
+    dOrder: "Order", dSwapped: "swapped", dNow: "in progress", noDuties: "No duties yet.",
     wdl: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
     eWeekly: "Every {wd}", eBiweekly: "{wd}, every 2 weeks", eMonth: "{wd} of {nth}, every month", eMday: "Day {d} of every month",
     nth: "week {n}", nthLast: "the last week", eOngoing: "Long-term", dSince: "since {d}", dNobody: "Nobody holds it",
@@ -346,7 +346,8 @@ function dutiesView() {
   const long = ds.filter((x) => x.every === "ongoing"), rep = ds.filter((x) => x.every !== "ongoing");
   const dm = (iso) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
   const order = (x) => h("ol", { class: "order" }, x.members.map((m) => h("li", {}, m.name)));
-  const rows = rep.flatMap((x) => x.next.map((n) => ({ ...n, job: x.name }))).sort((a, b) => a.day.localeCompare(b.day));
+  const rows = rep.flatMap((x) => [...(x.current ? [{ ...x.current, now: true }] : []), ...x.next].map((n) => ({ ...n, job: x.name })))
+    .sort((a, b) => a.day.localeCompare(b.day));
   show(header(), tabs(),
     ...long.map((x) => section("📌 " + x.name, (x.holders || []).length
       ? h("ul", { class: "list" }, x.holders.map((p) => item(p.name, t("dSince", { d: dm(p.since) }))))
@@ -354,7 +355,8 @@ function dutiesView() {
     rows.length || !long.length ? section(t("dutyTable"), rows.length ? h("table", { class: "months duties" },
       h("thead", {}, h("tr", {}, h("th", {}, t("dDay")), h("th", {}, t("dJob")), h("th", {}, t("dWho")))),
       h("tbody", {}, rows.map((r) => h("tr", {}, h("td", {}, day(r.day)), h("td", {}, r.job),
-        h("td", {}, h("b", {}, r.name), r.swapped ? h("span", { class: "muted small" }, ` (${t("dSwapped")})`) : null))))) :
+        h("td", {}, h("b", {}, r.name), r.swapped ? h("span", { class: "muted small" }, ` (${t("dSwapped")})`) : null,
+        r.now ? h("span", { class: "muted small" }, ` (${t("dNow")})`) : null))))) :
       h("p", { class: "muted" }, t("noDuties"))) : null,
     ...rep.map((x) => section(x.name, h("p", { class: "muted small" }, "🔁 " + everyText(x)), order(x))),
     footer());

@@ -51,6 +51,10 @@ def test_split_date():
     for text in ("Pitch 15-10-2026", "Pitch 15/10/2026", "Pitch 15/10/26", "Pitch 15-10-26", "Pitch 15/10", "Pitch 15-10"):
         assert split_date(text, today) == ("Pitch", date(2026, 10, 15), True), text
     assert split_date("Pitch 20-12", today) == ("Pitch", date(2026, 12, 20), True)  # this year; the use case refuses the future
+    assert split_date("Pitch 28/12", date(2027, 1, 5))[1] == date(2026, 12, 28)  # just last year, not next December
+    from app.interfaces.bot.fmt import parse_match
+    assert parse_match("01/01 FC Moreh", date(2026, 12, 22))["day"] == date(2027, 1, 1)  # a match: the nearest one
+    assert parse_match("26/10", date(2026, 12, 22))["day"] == date(2026, 10, 26)
     assert split_date("Pitch", today) == ("Pitch", None, True)
     assert split_date("Pitch 31-02-2026", today)[2] is False
     assert split_date("Pitch 15/10-2026", today)[1] is None, "mixed separators aren't a date"

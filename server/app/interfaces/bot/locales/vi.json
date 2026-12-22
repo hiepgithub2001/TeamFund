@@ -834,5 +834,6 @@
  "act.match.fee_clear": "Bỏ phí trận",
  "tok.show": "🔑 Token SePay của đội:\n<code>{token}</code>",
  "tok.none": "Đội chưa có token SePay. Gửi <code>/sepaytoken TOKEN</code> để cài.",
- "cmd.token": "Xem token SePay của đội"
+ "cmd.token": "Xem token SePay của đội",
+ "du.current": "⏳ <i>(đang làm)</i>"
 }

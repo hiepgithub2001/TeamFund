@@ -38,6 +38,9 @@ def when_text(lang: str, x: dict) -> str:
 def duty_block(lang: str, x: dict) -> str:
     lines = [f"<b>{esc(x['name'])}</b> · {when_text(lang, x)}",
              t(lang, "du.order") + " → ".join(f"{i}. {esc(m['name'])}" for i, m in enumerate(x["members"], 1))]
+    if x.get("current"):
+        c = x["current"]
+        lines.append(f"• {day_label(lang, date.fromisoformat(c['day']))}: <b>{esc(c['name'])}</b> " + t(lang, "du.current"))
     lines += [f"• {day_label(lang, date.fromisoformat(n['day']))}: <b>{esc(n['name'])}</b>"
               + (" 🔁" if n["swapped"] else "") for n in x["next"]]
     if x["every"] == "ongoing":  # no turns: everyone on it holds it at once
