@@ -1603,3 +1603,7 @@ def test_duty_start_from_moves_the_ones_before_to_the_end():
     clock.advance(days=2)  # Tuesday: last Monday's turn is still running and shows above the coming ones
     v = D.get(tid, None, x["id"])
     assert v["current"]["day"] < v["next"][0]["day"] and v["current"]["name"] == "An" and v["next"][0]["name"] == "Bình"
+    r = D.swap(tid, OWNER, v["current"]["id"], cu)  # the running turn can be swapped: Cường does it, An takes his next
+    assert r["duty"]["current"]["name"] == "Cường" and r["duty"]["current"]["swapped"] and r["other_day"] > v["current"]["day"]
+    older = next(o for o in svc.duties.d.uow().__enter__().turns.of_duty(x["id"]) if o.day.isoformat() < v["current"]["day"])
+    assert code(D.swap, tid, OWNER, older.id, du) == "not_found"  # turns done before it can't

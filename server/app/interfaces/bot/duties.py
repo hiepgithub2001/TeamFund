@@ -40,7 +40,8 @@ def duty_block(lang: str, x: dict) -> str:
              t(lang, "du.order") + " → ".join(f"{i}. {esc(m['name'])}" for i, m in enumerate(x["members"], 1))]
     if x.get("current"):
         c = x["current"]
-        lines.append(f"• {day_label(lang, date.fromisoformat(c['day']))}: <b>{esc(c['name'])}</b> " + t(lang, "du.current"))
+        lines.append(f"• {day_label(lang, date.fromisoformat(c['day']))}: <b>{esc(c['name'])}</b>"
+                     + (" 🔁" if c["swapped"] else "") + " " + t(lang, "du.current"))
     lines += [f"• {day_label(lang, date.fromisoformat(n['day']))}: <b>{esc(n['name'])}</b>"
               + (" 🔁" if n["swapped"] else "") for n in x["next"]]
     if x["every"] == "ongoing":  # no turns: everyone on it holds it at once
@@ -65,8 +66,9 @@ def list_view(lang: str, v: dict):
 
 def card(lang: str, x: dict):
     i = x["id"]
-    swaps = [[(f"🔁 {day_label(lang, date.fromisoformat(n['day']))} · {n['name']}"[:60], f"du:t:{i}:{n['id']}")]
-             for n in x["next"]]
+    cur = [x["current"]] if x.get("current") else []
+    swaps = [[((f"🔁 {day_label(lang, date.fromisoformat(n['day']))} · {n['name']}" + (" ⏳" if n in cur else ""))[:60],
+                f"du:t:{i}:{n['id']}")] for n in cur + x["next"]]
     if x["every"] == "ongoing":
         swaps = [[(t(lang, "du.btn_release", name=h["name"])[:60], f"du:rl:{i}:{h['member_id']}")] for h in x.get("holders") or []]
         sched = []
@@ -155,7 +157,7 @@ async def on_duties(cq: CallbackQuery, m: re.Match, entry, lang):
     # swapping one date: pick who does it instead
     elif action == "t" and a and b:
         x = await call(S.duties.get, team, user, int(a))
-        n = next((n for n in x["next"] if n["id"] == int(b)), None)
+        n = next((n for n in ([x["current"]] if x.get("current") else []) + x["next"] if n["id"] == int(b)), None)
         if not n:
             await edit(cq, t(lang, "err.menu_expired"))
             return

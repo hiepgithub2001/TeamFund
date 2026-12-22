@@ -368,9 +368,13 @@ class DutyUseCases:
             team = manager_team(uow, team_id, actor)
             t = uow.turns.get(turn_id)
             today = self._today()
-            if not t or t.team_id != team.id or t.day < today:
+            if not t or t.team_id != team.id:
                 raise DomainError(404, "not_found")
             x = self._duty(uow, team, t.duty_id)
+            if t.day < today:  # a past date: only the turn still running (the last one before today) can change
+                before = [o for o in uow.turns.of_duty(x.id) if o.day < today]
+                if not before or before[-1].id != t.id:
+                    raise DomainError(404, "not_found")
             if x.every == "ongoing":
                 raise DomainError(400, "duty_not_ongoing")
             names = self._names(uow, team)
