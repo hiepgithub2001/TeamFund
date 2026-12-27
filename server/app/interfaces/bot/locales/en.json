@@ -760,7 +760,7 @@
  "cmd.duties": "Duty roster (finding opponents, booking the pitch…)",
  "du.title": "📋 <b>Duties</b>",
  "du.empty": "No duties yet.",
- "du.help": "Tap ⚙️ on a duty to give one date to someone else, change the people and their order, the schedule or the name.",
+ "du.help": "Tap ⚙️ on a duty to give one date to someone else or mark it off, change the people and their order, the schedule or the name.",
  "du.order": "Order: ",
  "du.card": "⚙️ <b>Duty</b>",
  "du.btn_add": "➕ Add a duty",
@@ -835,5 +835,15 @@
  "tok.show": "🔑 The team's SePay token:\n<code>{token}</code>",
  "tok.none": "The team has no SePay token yet. Send <code>/sepaytoken TOKEN</code> to set it.",
  "cmd.token": "Show the team's SePay token",
- "du.current": "⏳ <i>(in progress)</i>"
+ "du.current": "⏳ <i>(in progress)</i>",
+ "du.off": "⏸ off",
+ "du.btn_skip": "⏸ Skip this date, move the turns on",
+ "du.btn_unskip": "↩️ {day} is on again",
+ "du.ask_skip": "⏸ Skip <b>{name}</b> on {day}? {who} and everyone after move to the next date, in the same order.\nPick a reason (everyone will be told):",
+ "du.skip_none": "Skip without a reason",
+ "du.ask_skip_why": "Send the reason.",
+ "du.skipped": "⏸ <b>{name}</b>: no duty on {day}{note}. {who} moves to {to_day}, and the later turns move with it.",
+ "du.unskipped": "↩️ <b>{name}</b>: {day} is on again. {who} does it, and the later turns move up.",
+ "act.duty.skip": "Skip a duty date",
+ "act.duty.unskip": "Put a skipped duty date back"
 }

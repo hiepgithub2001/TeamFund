@@ -1579,6 +1579,70 @@ def test_long_term_duty():
     assert [d["name"] for d in ds] == ["Cầm bóng", "Tìm đối"] and len(ds[0]["holders"]) == 2 and ds[0]["next"] == []
 
 
+def test_duty_skip_a_date_moves_the_turns_on():
+    """28/12 is a holiday: its turn and the later ones (a swap too) move a week on; putting it back or undo returns them."""
+    from datetime import date
+    svc, clock, notifier = make_services(datetime(2026, 12, 21, 10, 0))  # a Monday
+    tid = setup_team(svc)
+    an, bi, cu, du, em = [m["id"] for m in svc.members.add_members(tid, OWNER, [{"name": n} for n in ("An", "Bình", "Cường", "Dũng", "Em")])]
+    D = svc.duties
+    x = D.add(tid, OWNER, "Tìm đối", [an, bi, cu, du, em], "weekly", weekday=0)["id"]
+    clock.advance(days=6)  # Sunday 27/12
+    who = lambda v: [(n["day"][5:], n["name"]) for n in v["next"]]  # noqa: E731
+    v = D.get(tid, None, x)
+    normal = [("12-28", "Bình"), ("01-04", "Cường"), ("01-11", "Dũng"), ("01-18", "Em")]
+    assert who(v) == normal and v["current"]["name"] == "An" and v["off"] == []
+    t28 = v["next"][0]["id"]
+    assert code(D.skip, tid, MEMBER, t28, "x") == "not_manager"
+    r = D.skip(tid, OWNER, t28, "  Nghỉ   lễ ")
+    moved = [("01-04", "Bình"), ("01-11", "Cường"), ("01-18", "Dũng"), ("01-25", "Em")]
+    assert who(r["duty"]) == moved and r["duty"]["off"] == [{"day": "2026-12-28", "note": "Nghỉ lễ"}]
+    assert (r["day"], r["to_day"], r["who"]) == ("2026-12-28", "2027-01-04", "Bình")
+    assert r["duty"]["current"]["name"] == "An", "An's week runs until the date off"
+    # a second date off right after, then the first one back on
+    r = D.skip(tid, OWNER, t28)
+    assert [n[0] for n in who(r["duty"])] == ["01-11", "01-18", "01-25", "02-01"] and len(r["duty"]["off"]) == 2
+    r = D.unskip(tid, OWNER, x, date(2026, 12, 28))
+    assert who(r["duty"]) == [("12-28", "Bình"), ("01-11", "Cường"), ("01-18", "Dũng"), ("01-25", "Em")] and r["who"] == "Bình"
+    assert who(D.unskip(tid, OWNER, x, date(2027, 1, 4))["duty"]) == normal
+    assert code(D.unskip, tid, OWNER, x, date(2027, 1, 4)) == "not_found"
+    # swaps move along with their turn; undo puts everything back
+    D.swap(tid, OWNER, t28, du)
+    D.skip(tid, OWNER, t28, "Mưa")
+    assert who(D.get(tid, None, x)) == [("01-04", "Dũng"), ("01-11", "Cường"), ("01-18", "Bình"), ("01-25", "Em")]
+    e = next(e for e in svc.undo.recent(tid, OWNER) if e["action"] == "duty.skip")
+    svc.undo.undo(tid, OWNER, e["id"])
+    v = D.get(tid, None, x)
+    assert v["off"] == [] and who(v) == [("12-28", "Dũng"), ("01-04", "Cường"), ("01-11", "Bình"), ("01-18", "Em")]
+    # no reminder for the date off; that week nobody is on; a new people order keeps the date off
+    svc.teams.follow(tid, MEMBER)
+    D.skip(tid, OWNER, t28, "Nghỉ lễ")
+    v = D.update(tid, OWNER, x, member_ids=[an, bi, cu, du])
+    assert who(v)[0][0] == "01-04" and len(v["off"]) == 1
+    clock.advance(hours=9)  # Sunday 19:00
+    svc.jobs.duties()
+    clock.advance(hours=15)  # Monday 10:00, the date off
+    svc.jobs.duties()
+    assert not [e for e in notifier.events if e["type"] in ("duty_week", "duty_tomorrow")]
+    clock.advance(days=2)
+    v = D.get(tid, None, x)
+    assert v["current"] is None and v["off"][0]["note"] == "Nghỉ lễ" and len(v["next"]) == 4
+    clock.advance(days=6)  # Tuesday 05/01: the date off is history, the rotation went on after it
+    v = D.get(tid, None, x)
+    assert v["off"] == [] and v["current"]["day"] == "2027-01-04" and [n[0] for n in who(v)] == ["01-11", "01-18", "01-25", "02-01"]
+    # the running turn can be skipped too; undone after a new date was written, no hole is left
+    D.skip(tid, OWNER, v["current"]["id"], "Mưa")
+    clock.advance(days=7)  # Tuesday 12/01
+    assert len(D.get(tid, None, x)["next"]) == 4
+    e = next(e for e in svc.undo.recent(tid, OWNER) if e["action"] == "duty.skip")
+    svc.undo.undo(tid, OWNER, e["id"])
+    v = D.get(tid, None, x)
+    assert [n[0] for n in who(v)] == ["01-18", "01-25", "02-01", "02-08"], who(v)
+    # a new schedule drops the dates off ahead
+    D.skip(tid, OWNER, v["next"][0]["id"])
+    assert D.update(tid, OWNER, x, schedule={"every": "weekly", "weekday": 3})["off"] == []
+
+
 def test_duty_start_from_moves_the_ones_before_to_the_end():
     """The first on the list did it early: the turns restart from the second, the first goes last."""
     svc, clock, _ = make_services(datetime(2026, 12, 13, 23, 0))  # Sunday

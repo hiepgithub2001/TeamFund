@@ -564,6 +564,30 @@ async def main():
         async with http.get(base + "api/state") as r:
             assert [n["name"] for n in (await r.json())["duties"][0]["next"]] == [second, first, first, second]
 
+        # a date off: from the swap screen, with a reason; the turns move a week on, members are told; then back on
+        async with http.get(base + "api/state") as r:
+            days = [n["day"] for n in (await r.json())["duties"][0]["next"]]
+        await T(cb_update(OWNER, swaps[0], card["message_id"]))
+        sw = await wait_sent(lambda c: to(OWNER, "instead of")(c) and any(b.startswith("du:k:") for b in buttons(c)), "skip offered")
+        await T(cb_update(OWNER, [b for b in buttons(sw) if b.startswith("du:k:")][0], sw["message_id"]))
+        why = await wait_sent(to(OWNER, "Pick a reason"), "skip reason asked")
+        assert [b.split(":")[-1] for b in buttons(why)[:5]] == ["holiday", "rain", "pitch", "other", "none"], buttons(why)
+        await T(cb_update(OWNER, buttons(why)[3], why["message_id"]))
+        await wait_sent(to(OWNER, "Send the reason"), "skip reason typed")
+        await T(text_update(OWNER, "Holy <day>"))
+        off = await wait_sent(to(OWNER, "no duty on"), "date skipped")
+        assert "⏸ off (Holy &lt;day&gt;)" in off["params"]["text"], off["params"]["text"]
+        await wait_sent(to(MEMBER, "no duty on"), "followers told of the date off")
+        async with http.get(base + "api/state") as r:
+            ds = (await r.json())["duties"][0]
+        assert ds["off"] == [{"day": days[0], "note": "Holy <day>"}] and [n["day"] for n in ds["next"]][:3] == days[1:], ds
+        assert [n["name"] for n in ds["next"]] == [second, first, first, second], ds
+        await T(cb_update(OWNER, [b for b in buttons(off) if b.startswith("du:u:")][0], off["message_id"]))
+        await wait_sent(to(MEMBER, "is on again"), "followers told it's back on")
+        async with http.get(base + "api/state") as r:
+            ds = (await r.json())["duties"][0]
+        assert ds["off"] == [] and [n["day"] for n in ds["next"]] == days, ds
+
         # a long-term duty: no dates, held together, someone taken off; pinned above the repeating one
         await T(text_update(OWNER, "/duties"))
         du = await wait_sent(lambda c: to(OWNER, "Duties")(c) and "du:n" in buttons(c), "duties list")

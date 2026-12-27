@@ -760,7 +760,7 @@
  "cmd.duties": "Phân công nhiệm vụ (tìm đối, đặt sân…)",
  "du.title": "📋 <b>Phân công</b>",
  "du.empty": "Chưa có nhiệm vụ nào.",
- "du.help": "Bấm ⚙️ một nhiệm vụ để đổi người một ngày, sửa người và thứ tự, lịch hoặc tên.",
+ "du.help": "Bấm ⚙️ một nhiệm vụ để đổi người hoặc cho nghỉ một ngày, sửa người và thứ tự, lịch hoặc tên.",
  "du.order": "Thứ tự: ",
  "du.card": "⚙️ <b>Nhiệm vụ</b>",
  "du.btn_add": "➕ Thêm nhiệm vụ",
@@ -835,5 +835,15 @@
  "tok.show": "🔑 Token SePay của đội:\n<code>{token}</code>",
  "tok.none": "Đội chưa có token SePay. Gửi <code>/sepaytoken TOKEN</code> để cài.",
  "cmd.token": "Xem token SePay của đội",
- "du.current": "⏳ <i>(đang làm)</i>"
+ "du.current": "⏳ <i>(đang làm)</i>",
+ "du.off": "⏸ nghỉ",
+ "du.btn_skip": "⏸ Nghỉ ngày này, lùi các lượt",
+ "du.btn_unskip": "↩️ Bỏ nghỉ {day}",
+ "du.ask_skip": "⏸ <b>{name}</b> nghỉ {day}? {who} và những người sau lùi sang ngày kế tiếp, thứ tự giữ nguyên.\nChọn lý do (mọi người sẽ được báo):",
+ "du.skip_none": "Nghỉ không ghi lý do",
+ "du.ask_skip_why": "Gửi lý do nghỉ.",
+ "du.skipped": "⏸ <b>{name}</b>: nghỉ {day}{note}. {who} chuyển sang {to_day}, các lượt sau lùi theo.",
+ "du.unskipped": "↩️ <b>{name}</b>: {day} không nghỉ nữa. {who} làm ngày này, các lượt sau dời lên.",
+ "act.duty.skip": "Cho nghỉ một ngày nhiệm vụ",
+ "act.duty.unskip": "Bỏ nghỉ một ngày nhiệm vụ"
 }

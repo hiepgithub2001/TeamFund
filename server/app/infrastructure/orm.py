@@ -178,7 +178,7 @@ duties = Table(
     Column("team_id", ForeignKey("teams.id"), index=True, nullable=False), Column("name", String(60), nullable=False),
     Column("every", String(16), nullable=False), Column("weekday", Integer), Column("nth", Integer),
     Column("mday", Integer), Column("anchor", Date), Column("members", JSON), Column("active", Boolean, nullable=False),
-    Column("created_at", DateTime, nullable=False),
+    Column("created_at", DateTime, nullable=False), Column("skips", JSON),
 )
 
 duty_turns = Table(

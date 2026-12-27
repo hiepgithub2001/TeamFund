@@ -6,6 +6,9 @@ Turns are written ahead (the next few dates), so a manager can swap one: the per
 back, so nobody does more turns than the rotation says. Changing the list or the schedule redoes the turns after
 today, carrying on from whoever did the last one.
 
+A date can be off (a holiday, rain): it is kept in the duty's `skips` with a note, and that turn and the ones after
+move to the next date, so nobody loses a turn. Putting the date back moves them forward again.
+
 A long-term duty (`every="ongoing"`, e.g. keeping the team's balls) has no dates and no turns: everyone on its
 list holds it at the same time, until a manager takes them off (or they leave the team). Each holder has one turn
 whose day is the day they started. These are listed first, above the repeating ones."""
@@ -21,6 +24,7 @@ from .ports import Deps, UnitOfWork
 EVERY = ("weekly", "biweekly", "monthly", "ongoing")
 MAX_DUTIES = 20
 MAX_NAME = 60
+MAX_NOTE = 100           # why a date is off
 MAX_PEOPLE = 50
 AHEAD_TURNS = 4          # each duty always has its next 4 dates written
 LOOK_DAYS = 400          # how far a schedule is searched for those dates
@@ -85,6 +89,12 @@ def _active(uow: UnitOfWork, duty: Duty) -> set[int]:
     return {m.id for m in uow.members.of_team(duty.team_id, active_only=True)}  # a stand-in may be off the list
 
 
+def dates_from(duty: Duty, start: date, n: int) -> list[date]:
+    """The duty's next `n` dates from `start`, leaving out the ones that are off."""
+    off = duty.skips or {}
+    return [d for d in schedule_dates(duty, start, start + timedelta(days=LOOK_DAYS)) if d.isoformat() not in off][:n]
+
+
 def reassign(uow: UnitOfWork, duty: Duty, turns: list, prev: DutyTurn | None) -> None:
     """Give `turns` (in date order) to the list in turn order, carrying on after `prev`. Swaps among them go."""
     order, active = list(duty.members or []), _active(uow, duty)
@@ -137,9 +147,7 @@ def fill(uow: UnitOfWork, duty: Duty, today: date, now) -> int:
     last = uow.turns.last(duty.id)
     start = max(today, last.day + timedelta(days=1)) if last else today
     after = _after(order, last)
-    for d in schedule_dates(duty, start, start + timedelta(days=LOOK_DAYS)):
-        if len(ahead) >= AHEAD_TURNS:
-            break
+    for d in dates_from(duty, start, AHEAD_TURNS - len(ahead)):
         who = next_member(order, active, after)
         t = DutyTurn(team_id=duty.team_id, duty_id=duty.id, day=d, member_id=who, rot_member_id=who, created_at=now)
         uow.turns.add(t)
@@ -157,7 +165,8 @@ def _before(uow: UnitOfWork, duty: Duty, day: date) -> DutyTurn | None:
 
 def tidy(uow: UnitOfWork, d: Deps, team: Team) -> None:
     """After an undo: turns ahead of a duty that's gone are dropped, a date written twice keeps its first turn,
-    and every duty gets its next dates again. Commits."""
+    the turns after today close up on the schedule's dates (undoing a date off can leave a hole), and every duty
+    gets its next dates again. Commits."""
     today = d.clock.local_now().date()
     live = {x.id: x for x in uow.duties.of_team(team.id)}
     seen = set()
@@ -169,6 +178,12 @@ def tidy(uow: UnitOfWork, d: Deps, team: Team) -> None:
         seen.add(k)
     uow.flush()
     for x in live.values():
+        if x.every != "ongoing":
+            tomorrow = today + timedelta(days=1)
+            ahead = uow.turns.of_duty(x.id, tomorrow)
+            for turn, day in zip(ahead, dates_from(x, tomorrow, len(ahead))):
+                turn.day = day
+            uow.flush()
         fill(uow, x, today, d.clock.now())
     uow.commit()
 
@@ -212,9 +227,13 @@ class DutyUseCases:
         names = self._names(uow, team)
         if x.every != "ongoing":  # the turn still running (the last date before today) shows above the coming ones
             today = self._today()
-            before = [t for t in uow.turns.of_duty(x.id) if t.day < today]
+            last = _before(uow, x, today)
+            # dates off: the coming ones, and the one that has just been (until the next turn's date)
+            off = [k for k in sorted(x.skips or {}) if k >= today.isoformat() or not last or k > last.day.isoformat()]
+            resting = any(k <= today.isoformat() for k in off)  # the last turn ended when the date off came
             return {**duty_dict(x, names, uow.turns.of_duty(x.id, today)[:AHEAD_TURNS]),
-                    "current": turn_dict(before[-1], names) if before and before[-1].member_id in names else None}
+                    "current": turn_dict(last, names) if last and last.member_id in names and not resting else None,
+                    "off": [{"day": k, "note": x.skips[k]} for k in off]}
         since = {t.member_id: t.day for t in uow.turns.of_duty(x.id)}
         return {**duty_dict(x, names, []),
                 "holders": [{"member_id": m, "name": names[m], "since": since[m].isoformat()}
@@ -294,6 +313,8 @@ class DutyUseCases:
                     for k, v in check_schedule(**schedule).items():
                         setattr(x, k, v)
                 today = self._today()
+                if schedule is not None and x.skips:  # dates off ahead belonged to the old schedule
+                    x.skips = {k: v for k, v in x.skips.items() if k <= today.isoformat()} or None
                 if x.every != "ongoing":
                     for t in uow.turns.of_duty(x.id, today + timedelta(days=1)):
                         uow.turns.remove(t)
@@ -358,6 +379,59 @@ class DutyUseCases:
             uow.commit()
             return {"id": x.id, "name": x.name}
 
+    def _open_turn(self, uow, team: Team, turn_id) -> tuple[Duty, DutyTurn]:
+        """A turn a manager may still change: a coming one, or the one still running (the last before today)."""
+        t = uow.turns.get(turn_id) if isinstance(turn_id, int) and not isinstance(turn_id, bool) else None
+        if not t or t.team_id != team.id:
+            raise DomainError(404, "not_found")
+        x = self._duty(uow, team, t.duty_id)
+        if x.every == "ongoing":
+            raise DomainError(400, "duty_not_repeating")
+        today = self._today()
+        if t.day < today and _before(uow, x, today).id != t.id:
+            raise DomainError(404, "not_found")
+        return x, t
+
+    def skip(self, team_id: int, actor: int, turn_id: int, note: str | None = None) -> dict:
+        """This turn's date is off (a holiday…): it and every turn after it move to the next date, swaps included."""
+        note = " ".join((note or "").split())[:MAX_NOTE] or None
+        with self.d.uow() as uow:
+            team = manager_team(uow, team_id, actor)
+            x, t = self._open_turn(uow, team, turn_id)
+            fill(uow, x, self._today(), self.d.clock.now())
+            uow.flush()
+            day = t.day
+            x.skips = {**(x.skips or {}), day.isoformat(): note}
+            turns = uow.turns.of_duty(x.id, day)
+            days = [o.day for o in turns[1:]] + dates_from(x, turns[-1].day + timedelta(days=1), 1)
+            if len(days) < len(turns):
+                raise invalid()
+            for o, d in zip(turns, days):
+                o.day = d
+            audit(uow, self.d.clock, team.id, actor, "duty.skip", target=f"{x.name} {day:%d/%m}", after={"note": note})
+            uow.commit()
+            return {"duty": self._view(uow, team, x), "name": x.name, "day": day.isoformat(), "note": note,
+                    "who": self._names(uow, team).get(t.member_id, "?"), "to_day": t.day.isoformat()}
+
+    def unskip(self, team_id: int, actor: int, duty_id: int, day: date) -> dict:
+        """A date that was off is on again: the turns after it move forward one date each."""
+        with self.d.uow() as uow:
+            team = manager_team(uow, team_id, actor)
+            x = self._duty(uow, team, duty_id)
+            fill(uow, x, self._today(), self.d.clock.now())
+            uow.flush()
+            if day.isoformat() not in [o["day"] for o in self._view(uow, team, x).get("off", [])]:
+                raise DomainError(404, "not_found")
+            x.skips = {k: v for k, v in x.skips.items() if k != day.isoformat()} or None
+            turns = uow.turns.of_duty(x.id, day)
+            for o, d in zip(turns, [day] + [o.day for o in turns[:-1]]):
+                o.day = d
+            fill(uow, x, self._today(), self.d.clock.now())
+            audit(uow, self.d.clock, team.id, actor, "duty.unskip", target=f"{x.name} {day:%d/%m}")
+            uow.commit()
+            return {"duty": self._view(uow, team, x), "name": x.name, "day": day.isoformat(),
+                    "who": self._names(uow, team).get(turns[0].member_id, "?") if turns else None}
+
     def swap(self, team_id: int, actor: int, turn_id: int, member_id: int) -> dict:
         """`member_id` does this turn instead. If they have a turn of this duty ahead, the first person takes that
         one (the nearest after this date, else the nearest before), so both keep their number of turns; if not,
@@ -366,17 +440,8 @@ class DutyUseCases:
             raise invalid()
         with self.d.uow() as uow:
             team = manager_team(uow, team_id, actor)
-            t = uow.turns.get(turn_id)
             today = self._today()
-            if not t or t.team_id != team.id:
-                raise DomainError(404, "not_found")
-            x = self._duty(uow, team, t.duty_id)
-            if t.day < today:  # a past date: only the turn still running (the last one before today) can change
-                before = [o for o in uow.turns.of_duty(x.id) if o.day < today]
-                if not before or before[-1].id != t.id:
-                    raise DomainError(404, "not_found")
-            if x.every == "ongoing":
-                raise DomainError(400, "duty_not_ongoing")
+            x, t = self._open_turn(uow, team, turn_id)
             names = self._names(uow, team)
             if member_id not in names:
                 raise DomainError(404, "not_found")

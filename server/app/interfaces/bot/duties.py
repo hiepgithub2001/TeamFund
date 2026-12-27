@@ -1,7 +1,7 @@
 """/duties in the team bot: team jobs that go round a list of members on a repeating schedule.
 
 Everyone sees the duties and who has the next dates. Managers add one (name → schedule → people, tapped in turn
-order), swap a date to someone else, change the people and their order, the schedule or the name, or delete it."""
+order), swap a date to someone else, mark a date off (the turns move to the next one), change the people and their order, the schedule or the name, or delete it."""
 import re
 from datetime import date, timedelta
 
@@ -19,6 +19,7 @@ from .state import del_state, get_state, set_state
 from .team import allow, broadcast, group_lang, input_key, open_picker, tid
 
 router = Router()
+SKIP_REASONS = ("holiday", "rain", "pitch")  # why a date is off, one tap; worded like a cancelled match's
 
 
 def new_key(ev) -> str:
@@ -38,17 +39,25 @@ def when_text(lang: str, x: dict) -> str:
 def duty_block(lang: str, x: dict) -> str:
     lines = [f"<b>{esc(x['name'])}</b> · {when_text(lang, x)}",
              t(lang, "du.order") + " → ".join(f"{i}. {esc(m['name'])}" for i, m in enumerate(x["members"], 1))]
+    dated = []  # (date, line): the turn still running, the dates off and the coming turns
     if x.get("current"):
         c = x["current"]
-        lines.append(f"• {day_label(lang, date.fromisoformat(c['day']))}: <b>{esc(c['name'])}</b>"
-                     + (" 🔁" if c["swapped"] else "") + " " + t(lang, "du.current"))
-    lines += [f"• {day_label(lang, date.fromisoformat(n['day']))}: <b>{esc(n['name'])}</b>"
-              + (" 🔁" if n["swapped"] else "") for n in x["next"]]
+        dated.append((c["day"], f"• {day_label(lang, date.fromisoformat(c['day']))}: <b>{esc(c['name'])}</b>"
+                     + (" 🔁" if c["swapped"] else "") + " " + t(lang, "du.current")))
+    dated += [(o["day"], f"• {day_label(lang, date.fromisoformat(o['day']))}: {off_text(lang, o['note'])}") for o in x.get("off") or []]
+    dated += [(n["day"], f"• {day_label(lang, date.fromisoformat(n['day']))}: <b>{esc(n['name'])}</b>"
+               + (" 🔁" if n["swapped"] else "")) for n in x["next"]]
+    lines += [line for _, line in sorted(dated, key=lambda d: d[0])]
     if x["every"] == "ongoing":  # no turns: everyone on it holds it at once
         hs = x.get("holders") or []
         lines[1:] = [t(lang, "du.holders")] + [f"• <b>{esc(h['name'])}</b> ({t(lang, 'du.since', d=_dm(h['since']))})" for h in hs] \
             if hs else [t(lang, "du.no_holder")]
     return "\n".join(lines)
+
+
+def off_text(lang: str, note: str | None) -> str:
+    """'⏸ off (Holiday)': a date nobody does the duty."""
+    return t(lang, "du.off") + (f" ({esc(note)})" if note else "")
 
 
 def _dm(iso: str) -> str:
@@ -74,6 +83,8 @@ def card(lang: str, x: dict):
         sched = []
     else:
         sched = [(t(lang, "du.btn_sched"), f"du:s:{i}")]
+        swaps += [[(t(lang, "du.btn_unskip", day=day_label(lang, date.fromisoformat(o["day"])))[:60],
+                    f"du:u:{i}:{_iso(date.fromisoformat(o['day']))}")] for o in x.get("off") or []]
         swaps.append([(t(lang, "du.btn_start"), f"du:sp:{i}")])
     return t(lang, "du.card") + "\n\n" + duty_block(lang, x), kb(
         *swaps, [(t(lang, "du.btn_people"), f"du:m:{i}"), *sched],
@@ -126,6 +137,18 @@ async def schedule_done(ev, entry, lang, sched: dict) -> None:
     await people_picker(ev, entry, lang, {"name": st["name"], "schedule": sched}, [])
 
 
+async def skip_done(ev, entry, lang, turn_id: int, note: str | None) -> None:
+    """The date is off: show the card with the turns moved on, and tell the followers."""
+    r = await call(S.duties.skip, tid(entry), ev.from_user.id, turn_id, note)
+    def said(lg):
+        return t(lg, "du.skipped", name=esc(r["name"]), day=day_label(lg, date.fromisoformat(r["day"])),
+                 note=f" ({esc(r['note'])})" if r["note"] else "", who=esc(r["who"]),
+                 to_day=day_label(lg, date.fromisoformat(r["to_day"])))
+    text, markup = card(lang, r["duty"])
+    await put(ev, said(lang) + "\n\n" + text, markup)
+    await broadcast(entry, said(group_lang(entry)))
+
+
 async def ask_every(ev, lang, ongoing: bool = True) -> None:
     """How it repeats; a new duty may also be long-term (no dates: everyone on it holds it until taken off)."""
     rows = [[(t(lang, "mt.btn_weekly"), "du:e:weekly"), (t(lang, "mt.btn_biweekly"), "du:e:biweekly")],
@@ -168,7 +191,32 @@ async def on_duties(cq: CallbackQuery, m: re.Match, entry, lang):
         btn = [(p["name"][:30], f"du:w:{b}:{p['id']}") for p in members]
         await edit(cq, t(lang, "du.ask_swap", name=esc(x["name"]), day=day_label(lang, date.fromisoformat(n["day"])),
                          who=esc(n["name"])),
-                   kb(*[btn[i:i + 2] for i in range(0, len(btn), 2)], [(t(lang, "btn.back"), f"du:v:{a}")]))
+                   kb([(t(lang, "du.btn_skip"), f"du:k:{a}:{b}")],
+                      *[btn[i:i + 2] for i in range(0, len(btn), 2)], [(t(lang, "btn.back"), f"du:v:{a}")]))
+    # the date is off (a holiday…): pick or type why, then this turn and the later ones move to the next date
+    elif action == "k" and a and b:
+        x = await call(S.duties.get, team, user, int(a))
+        n = next((n for n in ([x["current"]] if x.get("current") else []) + x["next"] if n["id"] == int(b)), None)
+        if not n:
+            await edit(cq, t(lang, "err.menu_expired"))
+            return
+        why = [(t(lang, f"mt.reason_{r}"), f"du:kr:{b}:{r}") for r in SKIP_REASONS]
+        await edit(cq, t(lang, "du.ask_skip", name=esc(x["name"]), day=day_label(lang, date.fromisoformat(n["day"])),
+                         who=esc(n["name"])),
+                   kb(why[:2], [why[2], (t(lang, "mt.reason_other"), f"du:kr:{b}:other")],
+                      [(t(lang, "du.skip_none"), f"du:kr:{b}:none")], [(t(lang, "btn.back"), f"du:v:{a}")]))
+    elif action == "kr" and a and b == "other":
+        await ask(cq, lang, {"type": "du_skip", "id": int(a)}, t(lang, "du.ask_skip_why"), "Nghỉ lễ")
+    elif action == "kr" and a and (b == "none" or b in SKIP_REASONS):
+        note = None if b == "none" else t(group_lang(entry), f"mt.reason_{b}").split(" ", 1)[1]  # without its emoji
+        await skip_done(cq, entry, lang, int(a), note)
+    elif action == "u" and a and b:
+        r = await call(S.duties.unskip, team, user, int(a), _d(b))
+        def said(lg):
+            return t(lg, "du.unskipped", name=esc(r["name"]), day=day_label(lg, date.fromisoformat(r["day"])), who=esc(r["who"] or "—"))
+        text, markup = card(lang, r["duty"])
+        await edit(cq, said(lang) + "\n\n" + text, markup)
+        await broadcast(entry, said(group_lang(entry)))
     elif action == "w" and a and b:
         r = await call(S.duties.swap, team, user, int(a), int(b))
         day = day_label(lang, date.fromisoformat(r["day"]))
@@ -276,6 +324,8 @@ async def on_reply(message: Message, entry, lang):
         x = await call(S.duties.update, tid(entry), message.from_user.id, st["id"], name=text)
         text_, markup = card(lang, x)
         await message.answer(t(lang, "du.saved") + "\n\n" + text_, reply_markup=markup)
+    elif kind == "du_skip":
+        await skip_done(message, entry, lang, st["id"], text)
     elif kind == "du_mday":
         if not text.isdigit() or not 1 <= int(text) <= 31:
             await ask(message, lang, st, t(lang, "err.invalid") + "\n\n" + t(lang, "mt.ask_mday"), "15")

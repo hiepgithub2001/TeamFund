@@ -310,6 +310,7 @@ class Duty:
     members: list | None = None  # member ids, in turn order
     active: bool = True
     created_at: datetime | None = None
+    skips: dict | None = None    # dates off: {"2026-12-28": "Holiday"} (the note may be None)
     id: int | None = None
 
 

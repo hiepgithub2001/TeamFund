@@ -22,7 +22,7 @@ UNDOABLE = {"expense.add", "income.add", "payment.cash", "payment.assign", "paym
             "member.update", "member.remove",
             "match.add", "match.update", "match.money", "match.fee", "match.players", "match.fee_amount", "match.fee_clear", "match.delete", "match.cancel", "match.restore", "schedule.add", "schedule.update",
             "schedule.stop", "contact.save", "contact.update", "contact.delete",
-            "duty.add", "duty.update", "duty.delete", "duty.swap", "duty.release", "duty.start"}
+            "duty.add", "duty.update", "duty.delete", "duty.swap", "duty.release", "duty.start", "duty.skip", "duty.unskip"}
 
 
 def audit(uow: UnitOfWork, clock: Clock, team_id, actor, action, target=None, before=None, after=None) -> None:
